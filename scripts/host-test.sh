@@ -5,6 +5,7 @@ repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_dir"
 vmm=${VMM:-./build/nutvisor}
 build_dir=${BUILD_DIR:-build}
+kernel_elf=${KERNEL_ELF:-guests/kernel/kernel.elf}
 test_dir=$(mktemp -d)
 trap 'rm -rf -- "$test_dir"' EXIT
 
@@ -25,10 +26,14 @@ expect 2 'usage:' "$vmm" --unknown
 expect 2 'usage:' "$vmm" --long
 expect 2 'usage:' "$vmm" --real --elf README.md
 expect 2 'usage:' "$vmm" --check --check README.md
-expect 0 'image valid, entry=0x100000' "$vmm" --check guests/kernel/kernel.elf
-expect 0 'image valid, entry=0x100000' "$vmm" --elf --check guests/kernel/kernel.elf
+expect 0 'image valid, entry=0x100000' "$vmm" --check "$kernel_elf"
+expect 0 'image valid, entry=0x100000' "$vmm" --elf --check "$kernel_elf"
+expect 0 'format=elf64 mode=long64' "$vmm" --check "$kernel_elf"
+expect 0 'load_segments=' "$vmm" --check "$kernel_elf"
 expect 0 'image valid, entry=0x1000' "$vmm" --check --real "$build_dir/hello16.bin"
+expect 0 'format=flat mode=real16' "$vmm" --check --real "$build_dir/hello16.bin"
 expect 0 'image valid, entry=0x100000' "$vmm" --check --long "$build_dir/hello64.bin"
+expect 0 'format=flat mode=long64' "$vmm" --check --long "$build_dir/hello64.bin"
 expect 1 'ELF: invalid magic' "$vmm" --check --elf README.md
 # Invalid input must be rejected before /dev/kvm even in execution mode.
 expect 1 'ELF: invalid magic' "$vmm" --elf README.md
@@ -45,4 +50,4 @@ truncate -s $((0x7f0000 - 0x100000 + 1)) "$test_dir/flat"
 expect 1 'overlaps bootstrap memory' "$vmm" --check --long "$test_dir/flat"
 # Real-mode blobs do not use the long-mode bootstrap tables/stack.
 expect 0 'image valid' "$vmm" --check --real "$test_dir/flat"
-echo '[ok] host CLI: 19 preflight, limit and option checks'
+echo '[ok] host CLI: 23 preflight, limit and option checks'

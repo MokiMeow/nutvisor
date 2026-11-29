@@ -76,8 +76,8 @@ static int validate_header(const uint8_t *image, size_t image_size,
 }
 
 static int validate_segments(size_t mem_size, const uint8_t *image,
-                             size_t image_size, const Elf64_Ehdr *header) {
-    bool found_load = false;
+                             size_t image_size, const Elf64_Ehdr *header,
+                             struct elf64_image_info *info) {
     bool entry_loaded = false;
     uint64_t previous_end = 0;
 
@@ -124,12 +124,15 @@ static int validate_segments(size_t mem_size, const uint8_t *image,
          * contract makes overlap detection linear, including BSS ranges. */
         if (program.p_memsz == 0)
             continue;
-        if (found_load && program.p_paddr < previous_end) {
+        if (info->load_segments != 0 && program.p_paddr < previous_end) {
             fprintf(stderr, "ELF: segment %zu overlaps or is out of order\n", i);
             return -1;
         }
-        found_load = true;
         previous_end = program.p_paddr + program.p_memsz;
+        /* Validated load ranges are non-overlapping and bounded by mem_size. */
+        info->load_segments++;
+        info->file_bytes += program.p_filesz;
+        info->zero_bytes += program.p_memsz - program.p_filesz;
         if ((program.p_flags & PF_X) != 0
                 && header->e_entry >= program.p_paddr
                 && header->e_entry - program.p_paddr < program.p_filesz) {
@@ -137,7 +140,7 @@ static int validate_segments(size_t mem_size, const uint8_t *image,
         }
     }
 
-    if (!found_load) {
+    if (info->load_segments == 0) {
         fprintf(stderr, "ELF: image has no loadable segments\n");
         return -1;
     }
@@ -148,19 +151,35 @@ static int validate_segments(size_t mem_size, const uint8_t *image,
     return 0;
 }
 
-int elf64_validate(const void *image_data, size_t image_size,
-                    size_t mem_size, uint64_t *entry) {
+int elf64_inspect(const void *image_data, size_t image_size, size_t mem_size,
+                  struct elf64_image_info *info) {
     const uint8_t *image = image_data;
     Elf64_Ehdr header;
+    struct elf64_image_info result = {0};
 
-    if (!image || !entry) {
+    if (!image || !info) {
         fprintf(stderr, "ELF: invalid loader arguments\n");
         return -1;
     }
     if (validate_header(image, image_size, &header) < 0
-            || validate_segments(mem_size, image, image_size, &header) < 0)
+            || validate_segments(mem_size, image, image_size, &header, &result) < 0)
         return -1;
-    *entry = header.e_entry;
+    result.entry = header.e_entry;
+    *info = result;
+    return 0;
+}
+
+int elf64_validate(const void *image, size_t image_size,
+                    size_t mem_size, uint64_t *entry) {
+    struct elf64_image_info info;
+
+    if (!entry) {
+        fprintf(stderr, "ELF: invalid loader arguments\n");
+        return -1;
+    }
+    if (elf64_inspect(image, image_size, mem_size, &info) < 0)
+        return -1;
+    *entry = info.entry;
     return 0;
 }
 

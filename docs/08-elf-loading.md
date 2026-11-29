@@ -69,6 +69,11 @@ preventing unbounded allocation from huge or sparse files. Validation runs befor
 opening `/dev/kvm`, and `build/nutvisor --check --elf kernel.elf` performs preflight
 only. This establishes loadability, not successful guest execution.
 
+Preflight prints the detected format, CPU mode, image size and configured guest
+RAM alongside the entry address. For ELF it counts nonempty `PT_LOAD` segments
+and reports the bytes copied from the file and the bytes zero-filled in guest
+RAM. Both totals come from the segment validation pass.
+
 ## Entering the kernel
 
 After loading, set the vCPU to the mode the kernel's entry expects:

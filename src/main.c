@@ -81,7 +81,7 @@ static long read_file(const char *path, unsigned char **out) {
 static void usage(FILE *stream, const char *name) {
     fprintf(stream,
             "usage: %s [--check] [--real|--long|--elf] [--] [guest-image]\n"
-            "  --check  validate the image without opening /dev/kvm\n"
+            "  --check  validate and show load details without opening /dev/kvm\n"
             "  --help   show this help\n", name);
 }
 
@@ -134,9 +134,12 @@ int main(int argc, char **argv) {
         return 1;
 
     uint64_t entry = load_addr;
+    struct elf64_image_info info = {0};
     int valid;
     if (mode == GUEST_MODE_ELF) {
-        valid = elf64_validate(code, (size_t)len, GUEST_MEM_SIZE, &entry);
+        valid = elf64_inspect(code, (size_t)len, GUEST_MEM_SIZE, &info);
+        if (valid == 0)
+            entry = info.entry;
     } else {
         valid = vm_range_fits(load_addr, (uint64_t)len, GUEST_MEM_SIZE)
             && (mode != GUEST_MODE_LONG
@@ -151,6 +154,13 @@ int main(int argc, char **argv) {
     if (check_only) {
         printf("nutvisor: image valid, entry=0x%llx\n",
                (unsigned long long)entry);
+        printf("nutvisor: format=%s mode=%s image_bytes=%ld guest_ram_bytes=%u\n",
+               mode == GUEST_MODE_ELF ? "elf64" : "flat",
+               mode == GUEST_MODE_REAL ? "real16" : "long64", len, GUEST_MEM_SIZE);
+        if (mode == GUEST_MODE_ELF)
+            printf("nutvisor: load_segments=%zu load_file_bytes=%llu load_zero_bytes=%llu\n",
+                   info.load_segments, (unsigned long long)info.file_bytes,
+                   (unsigned long long)info.zero_bytes);
         free(code);
         return 0;
     }

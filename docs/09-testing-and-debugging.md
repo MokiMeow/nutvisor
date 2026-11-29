@@ -57,6 +57,11 @@ even without virtualization:
 | `make sanitize` | GCC ASan/UBSan | Host suite in separate `build/sanitize` directory |
 | `make test` | Above plus usable `/dev/kvm` | Host suite followed by all five functional guests and failure diagnostics |
 
+With a custom `BUILD` directory, the ELF guest is linked to
+`$(BUILD)/kernel.elf`. Both test runners use that same ELF, so the sanitizer
+and normal suites can build independently. The default build still produces
+`guests/kernel/kernel.elf` for the commands in the getting-started guide.
+
 Loader tests fill RAM with `0xA5` before loading, so missing BSS zero-fill cannot
 hide behind anonymous memory's initial zeros. Rejected fixtures must leave the
 entire mapping and entry output untouched, including failures in later headers.

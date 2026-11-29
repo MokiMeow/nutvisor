@@ -81,6 +81,16 @@ static void accept(void) {
     cases++;
 }
 
+static void expect_load_info(size_t segments, uint64_t file_bytes,
+                             uint64_t zero_bytes) {
+    struct elf64_image_info info;
+    assert(elf64_inspect(image, sizeof(image), RAM_SIZE, &info) == 0);
+    assert(info.entry == header().e_entry);
+    assert(info.load_segments == segments);
+    assert(info.file_bytes == file_bytes);
+    assert(info.zero_bytes == zero_bytes);
+}
+
 static void test_headers(void) {
     fixture(); reject(0);
     fixture(); reject(sizeof(Elf64_Ehdr) - 1);
@@ -175,10 +185,12 @@ static void test_multiple_segments(void) {
     p.p_paddr = p.p_vaddr = LOAD_ADDR + 32;
     set_segment(1, p);
     accept();
+    expect_load_info(2, 32, 32);
     p.p_memsz = p.p_filesz = 0;
     p.p_paddr = p.p_vaddr = VM_PAGE_TABLE_PML4; /* Empty: no reservation hit. */
     set_segment(1, p);
     accept();
+    expect_load_info(1, 16, 16);
     p.p_type = PT_NOTE;
     set_segment(1, p);
     accept();

@@ -7,6 +7,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Report boot mode and ELF load totals in hardware-free image preflight.
 - Hardware-free `--check` preflight, loader/device/I/O/lifecycle regression tests,
   and separate host/ASan/UBSan test targets that run even without KVM.
 - A documented bootstrap memory contract and security boundary/research rationale.

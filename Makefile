@@ -32,7 +32,11 @@ FAULT_GUEST_SRC := guests/fault64.asm
 FAULT_GUEST_BIN := $(BUILD)/fault64.bin
 KERNEL_SRC := guests/kernel/entry.asm
 KERNEL_OBJ := $(BUILD)/kernel-entry.o
+ifeq ($(BUILD),build)
 KERNEL_ELF := guests/kernel/kernel.elf
+else
+KERNEL_ELF := $(BUILD)/kernel.elf
+endif
 
 .PHONY: all test test-host test-unit test-cli sanitize run run-fault run-mmio run-long run-serial run-hello16 check-kvm clean
 
@@ -40,7 +44,7 @@ all: $(VMM) $(GUEST_BIN) $(SERIAL_GUEST_BIN) $(LONG_GUEST_BIN) $(MMIO_GUEST_BIN)
 
 test: test-host
 	$(MAKE) check-kvm
-	VMM=./$(VMM) BUILD_DIR=$(BUILD) ./scripts/self-test.sh
+	VMM="$(abspath $(VMM))" BUILD_DIR="$(BUILD)" KERNEL_ELF="$(KERNEL_ELF)" ./scripts/self-test.sh
 
 test-unit: $(UNIT_TESTS)
 	$(BUILD)/test-loader
@@ -48,7 +52,7 @@ test-unit: $(UNIT_TESTS)
 	$(BUILD)/test-devices
 
 test-cli: all
-	VMM=./$(VMM) BUILD_DIR=$(BUILD) ./scripts/host-test.sh
+	VMM="$(abspath $(VMM))" BUILD_DIR="$(BUILD)" KERNEL_ELF="$(KERNEL_ELF)" ./scripts/host-test.sh
 
 test-host: test-unit test-cli
 
