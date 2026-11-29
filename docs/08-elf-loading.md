@@ -74,6 +74,14 @@ RAM alongside the entry address. For ELF it counts nonempty `PT_LOAD` segments
 and reports the bytes copied from the file and the bytes zero-filled in guest
 RAM. Both totals come from the segment validation pass.
 
+Use `build/nutvisor --check-map --elf guests/kernel/kernel.elf` to see each
+nonempty load segment's guest-physical and file byte ranges, zero-fill size,
+and ELF flags. Ranges are half-open, so the ending address is excluded.
+Long-mode maps also list the reserved bootstrap tables and stack. ELF flags
+describe the file headers. The initial guest page tables permit access across
+the identity map. The same command accepts flat images with `--real` or
+`--long` and requires no KVM device.
+
 ## Entering the kernel
 
 After loading, set the vCPU to the mode the kernel's entry expects:

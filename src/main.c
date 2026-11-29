@@ -80,17 +80,32 @@ static long read_file(const char *path, unsigned char **out) {
 
 static void usage(FILE *stream, const char *name) {
     fprintf(stream,
-            "usage: %s [--check] [--real|--long|--elf] [--] [guest-image]\n"
+            "usage: %s [--check|--check-map] [--real|--long|--elf] [--] [guest-image]\n"
             "       %s --probe-kvm\n"
             "  --check      validate and show load details without opening /dev/kvm\n"
+            "  --check-map  validate and show loaded guest ranges without opening /dev/kvm\n"
             "  --probe-kvm  report the local KVM interface without creating a VM\n"
             "  --help       show this help\n", name, name);
+}
+
+static void print_segment(const struct elf64_load_segment *segment, void *context) {
+    (void)context;
+    printf("LOAD[%zu] guest=[0x%llx,0x%llx) file=[0x%llx,0x%llx)"
+           " zero_bytes=%llu elf_flags=%c%c%c\n",
+           segment->header_index, (unsigned long long)segment->guest_start,
+           (unsigned long long)(segment->guest_start + segment->memory_size),
+           (unsigned long long)segment->file_offset,
+           (unsigned long long)(segment->file_offset + segment->file_size),
+           (unsigned long long)(segment->memory_size - segment->file_size),
+           segment->readable ? 'r' : '-', segment->writable ? 'w' : '-',
+           segment->executable ? 'x' : '-');
 }
 
 int main(int argc, char **argv) {
     const char *path = "guests/kernel/kernel.elf";
     enum guest_mode mode = GUEST_MODE_ELF;
     bool check_only = false;
+    bool show_map = false;
     bool explicit_mode = false;
     int arg = 1;
 
@@ -107,8 +122,10 @@ int main(int argc, char **argv) {
             usage(stdout, argv[0]);
             return 0;
         }
-        if (strcmp(option, "--check") == 0 && !check_only) {
+        if (!check_only && (strcmp(option, "--check") == 0
+                    || strcmp(option, "--check-map") == 0)) {
             check_only = true;
+            show_map = strcmp(option, "--check-map") == 0;
         } else if (!explicit_mode && (strcmp(option, "--real") == 0
                     || strcmp(option, "--long") == 0
                     || strcmp(option, "--elf") == 0)) {
@@ -166,8 +183,26 @@ int main(int argc, char **argv) {
             printf("nutvisor: load_segments=%zu load_file_bytes=%llu load_zero_bytes=%llu\n",
                    info.load_segments, (unsigned long long)info.file_bytes,
                    (unsigned long long)info.zero_bytes);
+        int map_status = 0;
+        if (show_map) {
+            if (mode == GUEST_MODE_ELF) {
+                map_status = elf64_visit_load_segments(code, (size_t)len,
+                                                        GUEST_MEM_SIZE, print_segment, NULL);
+            } else {
+                printf("LOAD[0] guest=[0x%llx,0x%llx) file=[0x0,0x%lx) zero_bytes=0\n",
+                       (unsigned long long)load_addr,
+                       (unsigned long long)(load_addr + (uint64_t)len),
+                       (unsigned long)len);
+            }
+            if (mode != GUEST_MODE_REAL) {
+                printf("RESERVED bootstrap-tables guest=[0x%llx,0x%llx)\n",
+                       VM_PAGE_TABLE_PML4, VM_BOOT_TABLES_END);
+                printf("RESERVED bootstrap-stack guest=[0x%llx,0x%llx)\n",
+                       VM_LONG_MODE_STACK - VM_STACK_SIZE, VM_LONG_MODE_STACK);
+            }
+        }
         free(code);
-        return 0;
+        return map_status < 0 ? 1 : 0;
     }
 
     struct vm vm;

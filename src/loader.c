@@ -183,6 +183,37 @@ int elf64_validate(const void *image, size_t image_size,
     return 0;
 }
 
+int elf64_visit_load_segments(const void *image_data, size_t image_size,
+                              size_t mem_size, elf64_segment_visitor visit,
+                              void *context) {
+    struct elf64_image_info info;
+    const uint8_t *image = image_data;
+    Elf64_Ehdr header;
+
+    if (!visit || elf64_inspect(image, image_size, mem_size, &info) < 0)
+        return -1;
+    memcpy(&header, image, sizeof(header));
+
+    for (size_t i = 0; i < header.e_phnum; i++) {
+        Elf64_Phdr program;
+        read_program_header(image, &header, i, &program);
+        if (program.p_type != PT_LOAD || program.p_memsz == 0)
+            continue;
+        const struct elf64_load_segment segment = {
+            .header_index = i,
+            .guest_start = program.p_paddr,
+            .file_offset = program.p_offset,
+            .file_size = program.p_filesz,
+            .memory_size = program.p_memsz,
+            .readable = (program.p_flags & PF_R) != 0,
+            .writable = (program.p_flags & PF_W) != 0,
+            .executable = (program.p_flags & PF_X) != 0,
+        };
+        visit(&segment, context);
+    }
+    return 0;
+}
+
 int elf64_load(struct vm *vm, const void *image_data, size_t image_size,
                uint64_t *entry) {
     const uint8_t *image = image_data;

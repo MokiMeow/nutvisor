@@ -28,10 +28,21 @@ expect 2 'usage:' "$vmm" --real --elf README.md
 expect 2 'usage:' "$vmm" --check --check README.md
 expect 2 'usage:' "$vmm" --probe-kvm README.md
 expect 2 'usage:' "$vmm" --check --probe-kvm
+expect 2 'usage:' "$vmm" --check --check-map README.md
 expect 0 'image valid, entry=0x100000' "$vmm" --check "$kernel_elf"
 expect 0 'image valid, entry=0x100000' "$vmm" --elf --check "$kernel_elf"
 expect 0 'format=elf64 mode=long64' "$vmm" --check "$kernel_elf"
 expect 0 'load_segments=' "$vmm" --check "$kernel_elf"
+expect 0 'LOAD[0] guest=[0x100000,' "$vmm" --check-map "$kernel_elf"
+expect 0 'LOAD[1] guest=[0x101000,' "$vmm" --check-map "$kernel_elf"
+expect 0 'RESERVED bootstrap-tables guest=[0x2000,0x6000)' "$vmm" --check-map "$kernel_elf"
+printf '\x90\x90\xf4' >"$test_dir/tiny"
+expect 0 'LOAD[0] guest=[0x1000,0x1003) file=[0x0,0x3) zero_bytes=0' \
+    "$vmm" --check-map --real "$test_dir/tiny"
+expect 0 'LOAD[0] guest=[0x100000,0x100003) file=[0x0,0x3) zero_bytes=0' \
+    "$vmm" --check-map --long "$test_dir/tiny"
+expect 0 'RESERVED bootstrap-stack guest=[0x7f0000,0x800000)' \
+    "$vmm" --check-map --long "$test_dir/tiny"
 expect 0 'image valid, entry=0x1000' "$vmm" --check --real "$build_dir/hello16.bin"
 expect 0 'format=flat mode=real16' "$vmm" --check --real "$build_dir/hello16.bin"
 expect 0 'image valid, entry=0x100000' "$vmm" --check --long "$build_dir/hello64.bin"

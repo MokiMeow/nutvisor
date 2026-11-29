@@ -91,6 +91,33 @@ static void expect_load_info(size_t segments, uint64_t file_bytes,
     assert(info.zero_bytes == zero_bytes);
 }
 
+static void record_segment(const struct elf64_load_segment *segment, void *context) {
+    struct elf64_load_segment *segments = context;
+    assert(segment->header_index < 2);
+    segments[segment->header_index] = *segment;
+}
+
+static void test_load_map(void) {
+    fixture();
+    Elf64_Ehdr h = header();
+    h.e_phnum = 2;
+    set_header(h);
+    set_segment(1, (Elf64_Phdr) {
+        .p_type = PT_LOAD, .p_flags = PF_R | PF_W, .p_offset = 0,
+        .p_vaddr = LOAD_ADDR + 0x1000, .p_paddr = LOAD_ADDR + 0x1000,
+        .p_filesz = 0, .p_memsz = 64, .p_align = 1,
+    });
+    struct elf64_load_segment segments[2] = {0};
+    assert(elf64_visit_load_segments(image, sizeof(image), RAM_SIZE,
+                                     record_segment, segments) == 0);
+    assert(segments[0].guest_start == LOAD_ADDR && segments[0].file_offset == 512);
+    assert(segments[0].file_size == 16 && segments[0].memory_size == 32);
+    assert(segments[0].readable && segments[0].executable && !segments[0].writable);
+    assert(segments[1].guest_start == LOAD_ADDR + 0x1000 && segments[1].file_offset == 0);
+    assert(segments[1].file_size == 0 && segments[1].memory_size == 64);
+    assert(segments[1].readable && segments[1].writable && !segments[1].executable);
+}
+
 static void test_headers(void) {
     fixture(); reject(0);
     fixture(); reject(sizeof(Elf64_Ehdr) - 1);
@@ -210,6 +237,7 @@ int main(void) {
     test_headers();
     test_segments();
     test_multiple_segments();
+    test_load_map();
     /* Headers may start at an unaligned host address. */
     fixture();
     unsigned char unaligned[IMAGE_SIZE + 1];
