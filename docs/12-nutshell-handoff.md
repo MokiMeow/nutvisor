@@ -13,25 +13,40 @@ make -C ../nutshell build/test/kernel.bin
 make test-nutshell-handoff
 ```
 
-This uses NASM, the compiler and linker needed by both projects, Bash, GNU
-Coreutils, and `qemu-system-x86_64`. Set `NUTSHELL_KERNEL` on the Make
+Use an x86-64 Linux host with GNU Make, GCC, GNU binutils, NASM, Bash, GNU
+Coreutils, and `qemu-system-x86_64`. On Ubuntu, install `make`, `gcc`,
+`binutils`, `nasm`, and `qemu-system-x86` in addition to the base userland.
+Set `NUTSHELL_KERNEL` on the Make
 command line to choose a different Nutshell test ELF. Set `NUTSHELL_RAM_MIB`
 to use a RAM budget from 9 to 64 MiB. The default is 16 MiB.
-Quote the whole path value when a sibling directory has spaces.
+Quote the checkout path and the whole path override when a sibling directory
+has spaces. Keep the relative Make `BUILD` value free of whitespace.
 
 ```sh
+make -C '../Nutshell checkout' build/test/kernel.bin
 make test-nutshell-handoff 'NUTSHELL_KERNEL=../Nutshell checkout/build/test/kernel.bin'
 ```
 
 The command prints its artifact directory under `build/`. Its serial log
 contains `[ok] timer-tick`, `scripted-shell-ok`, and `[ok] kernel-selftest`
 when the kernel self-test succeeds. The test requires the debug-port exit
-as well as those serial results. `SHA256SUMS` binds the ELF snapshot, boot
-sector, exported record, disk image and serial log from that run.
+as well as those serial results. `SHA256SUMS` binds that run's `kernel.bin`,
+`nutshell-trampoline.bin`, `nutshell-handoff.bin`,
+`nutshell-handoff-disk.img`, and `nutshell-handoff-serial.log`.
+From Nutvisor, verify the receipt using the printed directory name.
+
+```sh
+cd 'build/nutshell-handoff.REPLACE_WITH_RUN_SUFFIX'
+sha256sum -c SHA256SUMS
+```
+
+The Nutvisor `ci` workflow checks the host suite and conditionally runs its
+regular KVM tests. Run the sibling handoff locally with the commands above.
 
 Build `build/nutvisor` and run the export directly to save only the handoff.
 
 ```sh
+make build/nutvisor
 build/nutvisor --export-nutshell-handoff --ram-mib 16 \
     ../nutshell/build/test/kernel.bin > build/nutshell-handoff.bin
 ```
