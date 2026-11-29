@@ -87,6 +87,14 @@ describe the file headers. The initial guest page tables permit access across
 the identity map. The same command accepts flat images with `--real` or
 `--long` and requires no KVM device.
 
+Use `--check-json` for a versioned load map on standard output. Version 1
+reports the format, CPU mode, entry address, image size, guest RAM, loaded
+segments and reserved ranges. Addresses and sizes are decimal integers.
+Each segment lists half-open guest and file ranges. Its `elf_flags` field is
+null for flat images. Validation errors use standard error and leave standard
+output empty. Structured inspection is also available in
+[LLVM's object reader](https://www.llvm.org/docs/CommandGuide/llvm-readobj.html).
+
 `--ram-mib N` reduces the configured guest RAM from the 64 MiB default.
 Real-mode images accept 1 to 64 MiB. Long-mode and ELF images require at
 least 9 MiB to cover the bootstrap stack and its required mapped page.

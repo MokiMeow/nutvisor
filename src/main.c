@@ -24,6 +24,13 @@ enum guest_mode {
     GUEST_MODE_ELF,
 };
 
+enum inspection {
+    INSPECT_NONE,
+    INSPECT_TEXT,
+    INSPECT_MAP,
+    INSPECT_JSON,
+};
+
 static int has_suffix(const char *text, const char *suffix) {
     size_t text_len = strlen(text);
     size_t suffix_len = strlen(suffix);
@@ -89,13 +96,24 @@ static long read_file(const char *path, unsigned char **out) {
 
 static void usage(FILE *stream, const char *name) {
     fprintf(stream,
-            "usage: %s [--check|--check-map] [--real|--long|--elf] [--ram-mib N] [--] [guest-image]\n"
+            "usage: %s [--check|--check-map|--check-json] [--real|--long|--elf] [--ram-mib N] [--] [guest-image]\n"
             "       %s --probe-kvm\n"
             "  --check      validate and show load details without opening /dev/kvm\n"
             "  --check-map  validate and show loaded guest ranges without opening /dev/kvm\n"
+            "  --check-json validate and emit a JSON load map without opening /dev/kvm\n"
             "  --probe-kvm  report the local KVM interface without creating a VM\n"
             "  --ram-mib N  set guest RAM in MiB (1 to 64, default 64)\n"
             "  --help       show this help\n", name, name);
+}
+
+static enum inspection parse_inspection(const char *option) {
+    if (strcmp(option, "--check") == 0)
+        return INSPECT_TEXT;
+    if (strcmp(option, "--check-map") == 0)
+        return INSPECT_MAP;
+    if (strcmp(option, "--check-json") == 0)
+        return INSPECT_JSON;
+    return INSPECT_NONE;
 }
 
 static unsigned long parse_ram_mib(const char *text) {
@@ -119,11 +137,55 @@ static void print_segment(const struct elf64_load_segment *segment, void *contex
            segment->executable ? 'x' : '-');
 }
 
+static void print_json_segment(const struct elf64_load_segment *segment, void *context) {
+    bool *first = context;
+    if (!*first)
+        putchar(',');
+    *first = false;
+    printf("{\"header_index\":%zu,\"guest_start\":%llu,\"guest_end\":%llu,"
+           "\"file_start\":%llu,\"file_end\":%llu,\"zero_bytes\":%llu,"
+           "\"elf_flags\":\"%c%c%c\"}",
+           segment->header_index, (unsigned long long)segment->guest_start,
+           (unsigned long long)(segment->guest_start + segment->memory_size),
+           (unsigned long long)segment->file_offset,
+           (unsigned long long)(segment->file_offset + segment->file_size),
+           (unsigned long long)(segment->memory_size - segment->file_size),
+           segment->readable ? 'r' : '-', segment->writable ? 'w' : '-',
+           segment->executable ? 'x' : '-');
+}
+
+static int print_json_map(enum guest_mode mode, size_t guest_ram, uint64_t entry,
+                          const unsigned char *code, size_t len) {
+    printf("{\"schema_version\":1,\"format\":\"%s\",\"mode\":\"%s\",\"entry\":%llu,"
+           "\"image_bytes\":%zu,\"guest_ram_bytes\":%zu,\"segments\":[",
+           mode == GUEST_MODE_ELF ? "elf64" : "flat",
+           mode == GUEST_MODE_REAL ? "real16" : "long64",
+           (unsigned long long)entry, len, guest_ram);
+    int status = 0;
+    if (mode == GUEST_MODE_ELF) {
+        bool first = true;
+        status = elf64_visit_load_segments(code, len, guest_ram, print_json_segment, &first);
+    } else {
+        printf("{\"header_index\":0,\"guest_start\":%llu,\"guest_end\":%llu,"
+               "\"file_start\":0,\"file_end\":%zu,\"zero_bytes\":0,\"elf_flags\":null}",
+               (unsigned long long)entry, (unsigned long long)(entry + len), len);
+    }
+    printf("],\"reserved\":[");
+    if (mode != GUEST_MODE_REAL)
+        printf("{\"name\":\"bootstrap-tables\",\"guest_start\":%llu,\"guest_end\":%llu},"
+               "{\"name\":\"bootstrap-stack\",\"guest_start\":%llu,\"guest_end\":%llu}",
+               VM_PAGE_TABLE_PML4, VM_BOOT_TABLES_END,
+               VM_LONG_MODE_STACK - VM_STACK_SIZE, VM_LONG_MODE_STACK);
+    puts("]}");
+    if (fflush(stdout) == EOF)
+        return -1;
+    return status;
+}
+
 int main(int argc, char **argv) {
     const char *path = "guests/kernel/kernel.elf";
     enum guest_mode mode = GUEST_MODE_ELF;
-    bool check_only = false;
-    bool show_map = false;
+    enum inspection inspection = INSPECT_NONE;
     bool explicit_mode = false;
     unsigned long ram_mib = 0;
     int arg = 1;
@@ -141,10 +203,9 @@ int main(int argc, char **argv) {
             usage(stdout, argv[0]);
             return 0;
         }
-        if (!check_only && (strcmp(option, "--check") == 0
-                    || strcmp(option, "--check-map") == 0)) {
-            check_only = true;
-            show_map = strcmp(option, "--check-map") == 0;
+        enum inspection requested = parse_inspection(option);
+        if (requested != INSPECT_NONE && inspection == INSPECT_NONE) {
+            inspection = requested;
         } else if (strcmp(option, "--ram-mib") == 0
                 && ram_mib == 0 && arg + 1 < argc) {
             ram_mib = parse_ram_mib(argv[++arg]);
@@ -206,7 +267,12 @@ int main(int argc, char **argv) {
         free(code);
         return 1;
     }
-    if (check_only) {
+    if (inspection == INSPECT_JSON) {
+        int status = print_json_map(mode, guest_ram, entry, code, (size_t)len);
+        free(code);
+        return status < 0 ? 1 : 0;
+    }
+    if (inspection != INSPECT_NONE) {
         printf("nutvisor: image valid, entry=0x%llx\n",
                (unsigned long long)entry);
         printf("nutvisor: format=%s mode=%s image_bytes=%ld guest_ram_bytes=%zu\n",
@@ -217,7 +283,7 @@ int main(int argc, char **argv) {
                    info.load_segments, (unsigned long long)info.file_bytes,
                    (unsigned long long)info.zero_bytes);
         int map_status = 0;
-        if (show_map) {
+        if (inspection == INSPECT_MAP) {
             if (mode == GUEST_MODE_ELF) {
                 map_status = elf64_visit_load_segments(code, (size_t)len,
                                                         guest_ram, print_segment, NULL);

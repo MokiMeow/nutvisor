@@ -29,6 +29,7 @@ expect 2 'usage:' "$vmm" --check --check README.md
 expect 2 'usage:' "$vmm" --probe-kvm README.md
 expect 2 'usage:' "$vmm" --check --probe-kvm
 expect 2 'usage:' "$vmm" --check --check-map README.md
+expect 2 'usage:' "$vmm" --check-map --check-json README.md
 expect 2 'usage:' "$vmm" --ram-mib
 expect 2 'requires an integer from 1 to 64' "$vmm" --ram-mib 0
 expect 2 'requires an integer from 1 to 64' "$vmm" --ram-mib 65
@@ -48,6 +49,18 @@ expect 0 'LOAD[0] guest=[0x100000,0x100003) file=[0x0,0x3) zero_bytes=0' \
     "$vmm" --check-map --long "$test_dir/tiny"
 expect 0 'RESERVED bootstrap-stack guest=[0x7f0000,0x800000)' \
     "$vmm" --check-map --long "$test_dir/tiny"
+expected_json='{"schema_version":1,"format":"flat","mode":"real16","entry":4096,"image_bytes":3,"guest_ram_bytes":1048576,"segments":[{"header_index":0,"guest_start":4096,"guest_end":4099,"file_start":0,"file_end":3,"zero_bytes":0,"elf_flags":null}],"reserved":[]}'
+expect 0 "$expected_json" "$vmm" --check-json --ram-mib 1 --real "$test_dir/tiny"
+grep -Fxq -- "$expected_json" "$test_dir/output"
+expect 0 '"header_index":1,"guest_start":1052672' "$vmm" --check-json "$kernel_elf"
+grep -Fq -- '"zero_bytes":8,"elf_flags":"rw-"' "$test_dir/output"
+grep -Fq -- '"name":"bootstrap-tables","guest_start":8192,"guest_end":24576' "$test_dir/output"
+if "$vmm" --check-json --elf README.md >"$test_dir/json" 2>"$test_dir/error"; then
+    echo '[FAIL] JSON inspection accepted a non-ELF file' >&2
+    exit 1
+fi
+test ! -s "$test_dir/json"
+grep -Fq -- 'ELF: invalid magic' "$test_dir/error"
 expect 1 'long mode requires at least 8392704 bytes' \
     "$vmm" --ram-mib 8 --check --long "$test_dir/tiny"
 expect 0 'guest_ram_bytes=9437184' "$vmm" --check-map --ram-mib 9 "$kernel_elf"
