@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CLI/preflight regression tests: no KVM device is needed or opened.
+# CLI/preflight regression tests: no working KVM device is needed.
 set -euo pipefail
 repo_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_dir"
@@ -26,6 +26,8 @@ expect 2 'usage:' "$vmm" --unknown
 expect 2 'usage:' "$vmm" --long
 expect 2 'usage:' "$vmm" --real --elf README.md
 expect 2 'usage:' "$vmm" --check --check README.md
+expect 2 'usage:' "$vmm" --probe-kvm README.md
+expect 2 'usage:' "$vmm" --check --probe-kvm
 expect 0 'image valid, entry=0x100000' "$vmm" --check "$kernel_elf"
 expect 0 'image valid, entry=0x100000' "$vmm" --elf --check "$kernel_elf"
 expect 0 'format=elf64 mode=long64' "$vmm" --check "$kernel_elf"
@@ -50,4 +52,7 @@ truncate -s $((0x7f0000 - 0x100000 + 1)) "$test_dir/flat"
 expect 1 'overlaps bootstrap memory' "$vmm" --check --long "$test_dir/flat"
 # Real-mode blobs do not use the long-mode bootstrap tables/stack.
 expect 0 'image valid' "$vmm" --check --real "$test_dir/flat"
-echo '[ok] host CLI: 23 preflight, limit and option checks'
+if [[ ! -e /dev/kvm ]]; then
+    expect 1 'open /dev/kvm' "$vmm" --probe-kvm
+fi
+echo '[ok] host CLI: preflight, probe, limit and option checks'

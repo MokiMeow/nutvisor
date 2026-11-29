@@ -7,6 +7,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Probe the local KVM ABI and its capabilities without creating a guest.
 - Report boot mode and ELF load totals in hardware-free image preflight.
 - Hardware-free `--check` preflight, loader/device/I/O/lifecycle regression tests,
   and separate host/ASan/UBSan test targets that run even without KVM.

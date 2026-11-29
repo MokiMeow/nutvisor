@@ -21,6 +21,9 @@ enum vm_run_result {
     VM_RUN_EXITED = 1,
 };
 
+/* Report the local KVM system interface without allocating a VM or vCPU. */
+int vm_probe_host(void);
+
 /* Create a VM with `mem_size` bytes of guest RAM at guest-physical 0, one
  * vCPU, and a mapped kvm_run. mem_size must be nonzero and page-aligned.
  * Returns 0 on success, -1 on error (errno set); partial resources are cleaned

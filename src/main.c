@@ -81,8 +81,10 @@ static long read_file(const char *path, unsigned char **out) {
 static void usage(FILE *stream, const char *name) {
     fprintf(stream,
             "usage: %s [--check] [--real|--long|--elf] [--] [guest-image]\n"
-            "  --check  validate and show load details without opening /dev/kvm\n"
-            "  --help   show this help\n", name);
+            "       %s --probe-kvm\n"
+            "  --check      validate and show load details without opening /dev/kvm\n"
+            "  --probe-kvm  report the local KVM interface without creating a VM\n"
+            "  --help       show this help\n", name, name);
 }
 
 int main(int argc, char **argv) {
@@ -91,6 +93,9 @@ int main(int argc, char **argv) {
     bool check_only = false;
     bool explicit_mode = false;
     int arg = 1;
+
+    if (argc == 2 && strcmp(argv[1], "--probe-kvm") == 0)
+        return vm_probe_host() == 0 ? 0 : 1;
 
     for (; arg < argc && argv[arg][0] == '-'; arg++) {
         const char *option = argv[arg];
