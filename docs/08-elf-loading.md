@@ -69,6 +69,11 @@ preventing unbounded allocation from huge or sparse files. Validation runs befor
 opening `/dev/kvm`, and `build/nutvisor --check --elf kernel.elf` performs preflight
 only. This establishes loadability, not successful guest execution.
 
+Guest images must be regular files. The VMM opens the path once, checks its
+type and size on the open descriptor, then reads from that descriptor. Named
+pipes and directories are rejected before reading. Symbolic links can point
+to regular files.
+
 Preflight prints the detected format, CPU mode, image size and configured guest
 RAM alongside the entry address. For ELF it counts nonempty `PT_LOAD` segments
 and reports the bytes copied from the file and the bytes zero-filled in guest

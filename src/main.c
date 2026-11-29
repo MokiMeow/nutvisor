@@ -1,9 +1,12 @@
 /* nutvisor entry point: load a guest image from a file and run it. */
 
 #include <stdbool.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "loader.h"
 #include "memory_layout.h"
@@ -30,35 +33,40 @@ static int has_suffix(const char *text, const char *suffix) {
 }
 
 static long read_file(const char *path, unsigned char **out) {
-    FILE *f = fopen(path, "rb");
-    if (!f) { perror(path); return -1; }
+    /* Open once and inspect the same descriptor that will be read. */
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+    if (fd < 0) { perror(path); return -1; }
 
-    if (fseek(f, 0, SEEK_END) != 0) {
-        perror("fseek");
-        fclose(f);
+    struct stat file;
+    if (fstat(fd, &file) < 0) {
+        perror("fstat guest image");
+        close(fd);
         return -1;
     }
-    long size = ftell(f);
-    if (size <= 0) {
-        if (size < 0)
-            perror("ftell");
-        else
-            fprintf(stderr, "%s: guest image is empty\n", path);
-        fclose(f);
+    if (!S_ISREG(file.st_mode)) {
+        fprintf(stderr, "%s: guest image must be a regular file\n", path);
+        close(fd);
+        return -1;
+    }
+    if (file.st_size <= 0) {
+        fprintf(stderr, "%s: guest image is empty\n", path);
+        close(fd);
         return -1;
     }
     /* Bound host allocation before reading even a sparse or padded image. */
-    if ((unsigned long)size > MAX_IMAGE_SIZE) {
+    if (file.st_size > MAX_IMAGE_SIZE) {
         fprintf(stderr, "%s: guest image exceeds the 128 MiB file limit\n", path);
-        fclose(f);
+        close(fd);
         return -1;
     }
-    if (fseek(f, 0, SEEK_SET) != 0) {
-        perror("fseek");
-        fclose(f);
+    FILE *f = fdopen(fd, "rb");
+    if (!f) {
+        perror("fdopen guest image");
+        close(fd);
         return -1;
     }
 
+    long size = (long)file.st_size;
     unsigned char *buf = malloc((size_t)size);
     if (!buf) {
         perror("malloc guest image");

@@ -16,6 +16,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A documented bootstrap memory contract and security boundary/research rationale.
 
 ### Fixed
+- Reject nonregular guest image files before reading, including named pipes.
 - Reject ELF segments that overlap bootstrap tables/stack, overlap one another,
   use unsupported virtual layouts/dynamic linking, or violate alignment rules.
 - Require an entry in file-backed executable bytes and validate before opening
