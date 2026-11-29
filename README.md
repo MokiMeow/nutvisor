@@ -132,8 +132,8 @@ See the [build commands and handoff format](docs/12-nutshell-handoff.md).
 
 nutvisor v1.0.0 is complete: it installs a coherent KVM CPUID table, validates
 and loads an ELF64 kernel, enters it in long mode, services port-I/O and MMIO
-devices, and emits full state for every failure exit. `make test` boots every
-guest and verifies both success and deliberate-failure paths.
+devices, and emits full state for every failure exit. `make test` boots the
+bundled KVM guests and verifies success and deliberate-failure paths.
 
 | # | Milestone | State |
 |---|-----------|-------|
@@ -143,7 +143,8 @@ guest and verifies both success and deliberate-failure paths.
 | 3 | Memory-mapped I/O device emulation | ✅ done |
 | 4 | ELF64 guest loader (boot a kernel from a file) | ✅ done |
 | 5 | CPUID filtering + robust exit handling | ✅ done |
-| 6 | Tests, CI, demo, `v1.0.0` (stretch: boot Nutshell) | ✅ done |
+| 6 | Tests, CI, demo, `v1.0.0` | ✅ done |
+| Stretch | Nutshell Multiboot2 handoff | QEMU TCG verified. KVM integration pending. |
 
 ## Limitations
 
