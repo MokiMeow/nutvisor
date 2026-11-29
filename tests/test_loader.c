@@ -9,6 +9,7 @@
 
 #include "loader.h"
 #include "memory_layout.h"
+#include "nutshell_handoff.h"
 #include "vmm.h"
 
 #define IMAGE_SIZE 1024U
@@ -154,6 +155,34 @@ static void test_file_metadata_snapshot(void) {
     cases += 2;
 }
 
+static void test_nutshell_handoff(void) {
+    uint32_t prefix[] = {0, 0, 0xe85250d6U, 0, 24, 0x17adaf12U, 0, 8};
+    struct elf64_image_info info = {.entry = 0x100020, .load_segments = 1};
+    struct elf64_load_segment segment = {.guest_start = LOAD_ADDR};
+    struct nutshell_handoff handoff;
+    const uint32_t golden[] = {
+        0x100020, 0x36d76289, 0x70010, 0x2,
+        80, 0, 6, 64, 24, 0,
+        0, 0, 0x100000, 0, 2, 0,
+        0x100000, 0, 0xf00000, 0, 1, 0,
+        0, 8,
+    };
+    assert(nutshell_build_handoff((const unsigned char *)prefix, sizeof(prefix),
+                                   RAM_SIZE, &info, &segment, &handoff));
+    assert(sizeof(handoff) == sizeof(golden));
+    assert(memcmp(&handoff, golden, sizeof(handoff)) == 0);
+
+    segment.guest_start = LOAD_ADDR - 1;
+    assert(!nutshell_build_handoff((const unsigned char *)prefix, sizeof(prefix),
+                                    RAM_SIZE, &info, &segment, &handoff));
+    segment.guest_start = LOAD_ADDR;
+    prefix[5] = 0;
+    assert(!nutshell_build_handoff((const unsigned char *)prefix, sizeof(prefix),
+                                    RAM_SIZE, &info, &segment, &handoff));
+    assert(memcmp(&handoff, golden, sizeof(handoff)) == 0);
+    cases += 3;
+}
+
 static void test_headers(void) {
     fixture(); reject(0);
     fixture(); reject(sizeof(Elf64_Ehdr) - 1);
@@ -275,6 +304,7 @@ int main(void) {
     test_multiple_segments();
     test_load_map();
     test_file_metadata_snapshot();
+    test_nutshell_handoff();
     /* Headers may start at an unaligned host address. */
     fixture();
     unsigned char unaligned[IMAGE_SIZE + 1];

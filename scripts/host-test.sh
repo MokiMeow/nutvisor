@@ -85,6 +85,8 @@ expect 0 'format=flat mode=real16' "$vmm" --check --real "$build_dir/hello16.bin
 expect 0 'image valid, entry=0x100000' "$vmm" --check --long "$build_dir/hello64.bin"
 expect 0 'format=flat mode=long64' "$vmm" --check --long "$build_dir/hello64.bin"
 expect 1 'ELF: invalid magic' "$vmm" --check --elf README.md
+expect 2 'usage:' "$vmm" --export-nutshell-handoff
+expect 1 'expected a Nutshell ELF' "$vmm" --export-nutshell-handoff "$kernel_elf"
 # Invalid input must be rejected before /dev/kvm even in execution mode.
 expect 1 'ELF: invalid magic' "$vmm" --elf README.md
 expect 1 'ELF: file is smaller' "$vmm" --check --elf "$build_dir/fault64.bin"

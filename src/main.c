@@ -10,6 +10,7 @@
 
 #include "loader.h"
 #include "memory_layout.h"
+#include "nutshell_handoff.h"
 #include "vmm.h"
 
 #define REAL_GUEST_LOAD_ADDR 0x1000ULL
@@ -29,6 +30,7 @@ enum inspection {
     INSPECT_TEXT,
     INSPECT_MAP,
     INSPECT_JSON,
+    EXPORT_NUTSHELL_HANDOFF,
 };
 
 static int has_suffix(const char *text, const char *suffix) {
@@ -101,12 +103,14 @@ static void usage(FILE *stream, const char *name) {
     fprintf(stream,
             "usage: %s [--check|--check-map|--check-json] [--real|--long|--elf] [--ram-mib N] [--] [guest-image]\n"
             "       %s --probe-kvm\n"
+            "       %s --export-nutshell-handoff [--ram-mib N] kernel.bin\n"
             "  --check      validate and show load details without opening /dev/kvm\n"
             "  --check-map  validate and show loaded guest ranges without opening /dev/kvm\n"
             "  --check-json validate and emit a JSON load map without opening /dev/kvm\n"
             "  --probe-kvm  report the local KVM interface without creating a VM\n"
+            "  --export-nutshell-handoff write the binary Multiboot2 handoff to stdout\n"
             "  --ram-mib N  set guest RAM in MiB (1 to 64, default 64)\n"
-            "  --help       show this help\n", name, name);
+            "  --help       show this help\n", name, name, name);
 }
 
 static enum inspection parse_inspection(const char *option) {
@@ -116,6 +120,8 @@ static enum inspection parse_inspection(const char *option) {
         return INSPECT_MAP;
     if (strcmp(option, "--check-json") == 0)
         return INSPECT_JSON;
+    if (strcmp(option, "--export-nutshell-handoff") == 0)
+        return EXPORT_NUTSHELL_HANDOFF;
     return INSPECT_NONE;
 }
 
@@ -186,6 +192,34 @@ static int finish_inspection(int status) {
         return 1;
     }
     return status < 0 ? 1 : 0;
+}
+
+static int export_nutshell_handoff(int fd, const char *path, size_t len,
+                                   size_t guest_ram) {
+    struct elf64_image_info info;
+    struct elf64_load_segment *segments;
+    if (elf64_inspect_fd(fd, len, guest_ram, &info, &segments) < 0) {
+        close(fd);
+        return 1;
+    }
+    size_t prefix_size = len > NUTSHELL_HEADER_WINDOW ? NUTSHELL_HEADER_WINDOW : len;
+    unsigned char *prefix = read_file(fd, path, prefix_size);
+    if (!prefix) {
+        free(segments);
+        return 1;
+    }
+    struct nutshell_handoff handoff;
+    bool valid = nutshell_build_handoff(prefix, prefix_size, guest_ram,
+                                         &info, segments, &handoff);
+    free(prefix);
+    free(segments);
+    if (!valid) {
+        fprintf(stderr, "nutvisor: expected a Nutshell ELF with a minimal i386 Multiboot2 header"
+                        " and load segments at or above 1 MiB\n");
+        return 1;
+    }
+    int status = fwrite(&handoff, sizeof(handoff), 1, stdout) == 1 ? 0 : -1;
+    return finish_inspection(status);
 }
 
 static bool flat_image_valid(enum guest_mode mode, uint64_t load_addr,
@@ -276,14 +310,17 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
-    if (argc - arg > 1 || (explicit_mode && arg == argc)) {
+    if (argc - arg > 1 || (explicit_mode && arg == argc)
+            || (inspection == EXPORT_NUTSHELL_HANDOFF
+                && (arg == argc || (explicit_mode && mode != GUEST_MODE_ELF)))) {
         usage(stderr, argv[0]);
         return 2;
     }
     if (arg < argc) {
         path = argv[arg];
         if (!explicit_mode)
-            mode = has_suffix(path, ".elf") ? GUEST_MODE_ELF : GUEST_MODE_REAL;
+            mode = (inspection == EXPORT_NUTSHELL_HANDOFF || has_suffix(path, ".elf"))
+                ? GUEST_MODE_ELF : GUEST_MODE_REAL;
     }
 
     size_t guest_ram = (ram_mib == 0 ? MAX_GUEST_RAM_MIB : ram_mib) * MIB_BYTES;
@@ -299,6 +336,8 @@ int main(int argc, char **argv) {
     int fd = open_image(path, &len);
     if (fd < 0)
         return 1;
+    if (inspection == EXPORT_NUTSHELL_HANDOFF)
+        return export_nutshell_handoff(fd, path, (size_t)len, guest_ram);
     if (inspection != INSPECT_NONE && mode == GUEST_MODE_ELF) {
         struct elf64_image_info info;
         struct elf64_load_segment *segments = NULL;
