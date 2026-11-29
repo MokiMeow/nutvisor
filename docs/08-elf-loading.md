@@ -95,6 +95,10 @@ null for flat images. Validation errors use standard error and leave standard
 output empty. Structured inspection is also available in
 [LLVM's object reader](https://www.llvm.org/docs/CommandGuide/llvm-readobj.html).
 
+The inspection commands return failure if they cannot finish writing the
+report. The host suite uses [Linux's full device](https://man7.org/linux/man-pages/man4/full.4.html)
+when present to exercise this behavior.
+
 `--ram-mib N` reduces the configured guest RAM from the 64 MiB default.
 Real-mode images accept 1 to 64 MiB. Long-mode and ELF images require at
 least 9 MiB to cover the bootstrap stack and its required mapped page.

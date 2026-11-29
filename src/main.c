@@ -177,9 +177,15 @@ static int print_json_map(enum guest_mode mode, size_t guest_ram, uint64_t entry
                VM_PAGE_TABLE_PML4, VM_BOOT_TABLES_END,
                VM_LONG_MODE_STACK - VM_STACK_SIZE, VM_LONG_MODE_STACK);
     puts("]}");
-    if (fflush(stdout) == EOF)
-        return -1;
     return status;
+}
+
+static int finish_inspection(int status) {
+    if (fflush(stdout) == EOF || ferror(stdout)) {
+        fprintf(stderr, "nutvisor: could not write inspection output\n");
+        return 1;
+    }
+    return status < 0 ? 1 : 0;
 }
 
 int main(int argc, char **argv) {
@@ -191,7 +197,7 @@ int main(int argc, char **argv) {
     int arg = 1;
 
     if (argc == 2 && strcmp(argv[1], "--probe-kvm") == 0)
-        return vm_probe_host() == 0 ? 0 : 1;
+        return finish_inspection(vm_probe_host());
 
     for (; arg < argc && argv[arg][0] == '-'; arg++) {
         const char *option = argv[arg];
@@ -270,7 +276,7 @@ int main(int argc, char **argv) {
     if (inspection == INSPECT_JSON) {
         int status = print_json_map(mode, guest_ram, entry, code, (size_t)len);
         free(code);
-        return status < 0 ? 1 : 0;
+        return finish_inspection(status);
     }
     if (inspection != INSPECT_NONE) {
         printf("nutvisor: image valid, entry=0x%llx\n",
@@ -301,7 +307,7 @@ int main(int argc, char **argv) {
             }
         }
         free(code);
-        return map_status < 0 ? 1 : 0;
+        return finish_inspection(map_status);
     }
 
     struct vm vm;

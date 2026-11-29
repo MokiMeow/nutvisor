@@ -61,6 +61,18 @@ if "$vmm" --check-json --elf README.md >"$test_dir/json" 2>"$test_dir/error"; th
 fi
 test ! -s "$test_dir/json"
 grep -Fq -- 'ELF: invalid magic' "$test_dir/error"
+if [[ -c /dev/full ]]; then
+    for mode in --check --check-map --check-json; do
+        status=0
+        "$vmm" "$mode" "$kernel_elf" >/dev/full 2>"$test_dir/error" || status=$?
+        if [[ "$status" != 1 ]]; then
+            printf '[FAIL] %s returned %s when its output could not be written\n' \
+                "$mode" "$status" >&2
+            exit 1
+        fi
+        grep -Fxq -- 'nutvisor: could not write inspection output' "$test_dir/error"
+    done
+fi
 expect 1 'long mode requires at least 8392704 bytes' \
     "$vmm" --ram-mib 8 --check --long "$test_dir/tiny"
 expect 0 'guest_ram_bytes=9437184' "$vmm" --check-map --ram-mib 9 "$kernel_elf"

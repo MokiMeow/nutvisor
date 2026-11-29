@@ -17,6 +17,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A documented bootstrap memory contract and security boundary/research rationale.
 
 ### Fixed
+- Treat failed writes of preflight and KVM probe output as command failures.
 - Reject nonregular guest image files before reading, including named pipes.
 - Reject ELF segments that overlap bootstrap tables/stack, overlap one another,
   use unsupported virtual layouts/dynamic linking, or violate alignment rules.
