@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 typedef uint32_t (*ioport_in_fn)(uint16_t port, uint8_t size);
-typedef void (*ioport_out_fn)(uint16_t port, uint8_t size, uint32_t value);
+typedef bool (*ioport_out_fn)(uint16_t port, uint8_t size, uint32_t value);
 
 struct ioport_device {
     uint16_t base;

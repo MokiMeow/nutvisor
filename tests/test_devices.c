@@ -1,10 +1,12 @@
-/* Host-only tests of the real devices, with no KVM or console output paths.
+/* Host-only tests of the real devices, including a local pipe for output.
  * gcc -std=gnu11 -Wall -Wextra -Werror -Iinclude tests/test_devices.c
  *     src/ioport.c src/serial.c src/mmio.c -o /tmp/test_devices */
 #include <stdint.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "ioport.h"
 #include "mmio.h"
@@ -172,12 +174,38 @@ static void test_mmio_invalid_access(void) {
     }
 }
 
+static void test_output_delivery(void) {
+    int pipes[2];
+    CHECK(pipe(pipes) == 0);
+    CHECK(fcntl(pipes[0], F_SETFL, O_NONBLOCK) == 0);
+    int saved = dup(STDOUT_FILENO);
+    CHECK(saved >= 0);
+    CHECK(fflush(stdout) == 0);
+    CHECK(dup2(pipes[1], STDOUT_FILENO) == STDOUT_FILENO);
+    CHECK(ioport_write(SERIAL_COM1_BASE, 1, 'a'));
+    uint8_t bytes[] = {'b', 'c'};
+    uint32_t status = 0;
+    CHECK(mmio_access(MMIO_DEBUG_ADDR, true, bytes, sizeof(bytes), &status) == MMIO_CONTINUE);
+    char received[3];
+    CHECK(read(pipes[0], received, sizeof(received)) == (ssize_t)sizeof(received));
+    CHECK(memcmp(received, "abc", sizeof(received)) == 0);
+
+    CHECK(dup2(pipes[0], STDOUT_FILENO) == STDOUT_FILENO);
+    CHECK(!ioport_write(SERIAL_COM1_BASE, 1, 'd'));
+    clearerr(stdout);
+    CHECK(mmio_access(MMIO_DEBUG_ADDR, true, bytes, sizeof(bytes), &status) == MMIO_OUTPUT_ERROR);
+    clearerr(stdout);
+    CHECK(dup2(saved, STDOUT_FILENO) == STDOUT_FILENO);
+    CHECK(close(saved) == 0 && close(pipes[0]) == 0 && close(pipes[1]) == 0);
+}
+
 int main(void) {
     test_uart_registers();
     test_uart_invalid_access();
     test_mmio_read();
     test_mmio_exit();
     test_mmio_invalid_access();
-    printf("Device tests passed: 5 groups, %u checks\n", checks);
+    test_output_delivery();
+    printf("Device tests passed: 6 groups, %u checks\n", checks);
     return 0;
 }

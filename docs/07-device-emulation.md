@@ -59,3 +59,8 @@ address-range dispatch table.
 - Devices never call KVM; they only read/write the buffers the exit hands them.
 - Keep reads honest: returning a plausible status register is often what makes
   a guest *driver* progress instead of hanging.
+## Console output delivery
+
+COM1 and the MMIO console forward bytes to the host's standard output.
+A failed write or flush stops the VMM with an error. The host device suite
+checks byte order on a writable pipe and rejects a read-only sink.

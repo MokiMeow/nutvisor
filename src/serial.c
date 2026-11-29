@@ -35,43 +35,46 @@ void serial_reset(void) {
     memset(&state, 0, sizeof(state));
 }
 
-void serial_out(uint16_t port, uint8_t size, uint32_t value) {
+bool serial_out(uint16_t port, uint8_t size, uint32_t value) {
     uint16_t offset = port - SERIAL_COM1_BASE;
     uint8_t byte = (uint8_t)value;
 
-    if (size != 1)
-        return;
+    if (size != 1 || offset >= SERIAL_COM1_SIZE)
+        return false;
 
     switch (offset) {
     case UART_RBR_THR_DLL:
         if (state.lcr & UART_LCR_DLAB) {
             state.divisor_low = byte;
-            return;
+            break;
         }
-        putchar((int)byte);
-        fflush(stdout);
-        return;
+        if (putchar((int)byte) == EOF || fflush(stdout) == EOF) {
+            perror("write COM1 output");
+            return false;
+        }
+        break;
     case UART_IER_DLM:
         if (state.lcr & UART_LCR_DLAB)
             state.divisor_high = byte;
         else
             state.ier = byte;
-        return;
+        break;
     case UART_IIR_FCR:
         state.fcr = byte;
-        return;
+        break;
     case UART_LCR:
         state.lcr = byte;
-        return;
+        break;
     case UART_MCR:
         state.mcr = byte;
-        return;
+        break;
     case UART_SCR:
         state.scratch = byte;
-        return;
+        break;
     default:
-        return;
+        break;
     }
+    return true;
 }
 
 uint32_t serial_in(uint16_t port, uint8_t size) {

@@ -11,6 +11,8 @@ LD     := ld
 # <fcntl.h>/<sys/mman.h> are visible without hand-rolling feature-test macros.
 CFLAGS := -std=gnu11 -Wall -Wextra -Iinclude -O2
 BUILD  := build
+QEMU   ?= qemu-system-x86_64
+NUTSHELL_KERNEL ?= ../nutshell/build/test/kernel.bin
 
 VMM_SRC := $(wildcard src/*.c)
 VMM_OBJ := $(patsubst src/%.c,$(BUILD)/%.o,$(VMM_SRC))
@@ -32,15 +34,19 @@ FAULT_GUEST_SRC := guests/fault64.asm
 FAULT_GUEST_BIN := $(BUILD)/fault64.bin
 KERNEL_SRC := guests/kernel/entry.asm
 KERNEL_OBJ := $(BUILD)/kernel-entry.o
+ifeq ($(BUILD),build)
 KERNEL_ELF := guests/kernel/kernel.elf
+else
+KERNEL_ELF := $(BUILD)/kernel.elf
+endif
 
-.PHONY: all test test-host test-unit test-cli sanitize run run-fault run-mmio run-long run-serial run-hello16 check-kvm clean
+.PHONY: all test test-host test-unit test-cli test-nutshell-handoff sanitize run run-fault run-mmio run-long run-serial run-hello16 check-kvm clean
 
 all: $(VMM) $(GUEST_BIN) $(SERIAL_GUEST_BIN) $(LONG_GUEST_BIN) $(MMIO_GUEST_BIN) $(FAULT_GUEST_BIN) $(KERNEL_ELF)
 
 test: test-host
 	$(MAKE) check-kvm
-	VMM=./$(VMM) BUILD_DIR=$(BUILD) ./scripts/self-test.sh
+	VMM="$(abspath $(VMM))" BUILD_DIR="$(BUILD)" KERNEL_ELF="$(KERNEL_ELF)" ./scripts/self-test.sh
 
 test-unit: $(UNIT_TESTS)
 	$(BUILD)/test-loader
@@ -48,15 +54,22 @@ test-unit: $(UNIT_TESTS)
 	$(BUILD)/test-devices
 
 test-cli: all
-	VMM=./$(VMM) BUILD_DIR=$(BUILD) ./scripts/host-test.sh
+	VMM="$(abspath $(VMM))" BUILD_DIR="$(BUILD)" KERNEL_ELF="$(KERNEL_ELF)" ./scripts/host-test.sh
 
 test-host: test-unit test-cli
+
+$(BUILD)/nutshell-trampoline.bin: tests/nutshell-trampoline.asm | $(BUILD)
+	$(NASM) -f bin $< -o $@
+
+test-nutshell-handoff: $(VMM) $(BUILD)/nutshell-trampoline.bin
+	QEMU="$(QEMU)" bash scripts/test-nutshell-handoff.sh "$(VMM)" \
+		"$(NUTSHELL_KERNEL)" "$(BUILD)/nutshell-trampoline.bin" "$(BUILD)"
 
 sanitize:
 	$(MAKE) BUILD=build/sanitize CFLAGS="$(SANITIZER_FLAGS)" test-host
 
-$(BUILD)/test-loader: tests/test_loader.c src/loader.c $(HEADERS) | $(BUILD)
-	$(CC) $(CFLAGS) -UNDEBUG $(LDFLAGS) -o $@ tests/test_loader.c src/loader.c
+$(BUILD)/test-loader: tests/test_loader.c src/loader.c src/nutshell_handoff.c $(HEADERS) | $(BUILD)
+	$(CC) $(CFLAGS) -UNDEBUG $(LDFLAGS) -o $@ tests/test_loader.c src/loader.c src/nutshell_handoff.c
 
 $(BUILD)/test-devices: tests/test_devices.c src/ioport.c src/serial.c src/mmio.c $(HEADERS) | $(BUILD)
 	$(CC) $(CFLAGS) -UNDEBUG $(LDFLAGS) -o $@ tests/test_devices.c src/ioport.c src/serial.c src/mmio.c

@@ -46,6 +46,10 @@ in guest memory, set the registers, and enter protected mode at the kernel's
 entry point. This is the "I wrote the VM *and* the OS it runs" moment: ambitious,
 optional, and documented as a stretch, not required for `v1.0.0`.
 
+The [Nutshell handoff test](12-nutshell-handoff.md) verifies the register
+and memory handoff using the real kernel under QEMU TCG. Nutvisor's KVM
+device and interrupt integration for that kernel remains open.
+
 ## Other stretch ideas (optional)
 
 - A second vCPU (SMP) and inter-processor interrupts.

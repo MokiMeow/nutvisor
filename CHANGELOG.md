@@ -7,11 +7,19 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Emit a versioned load map for scripts with `--check-json`.
+- Apply an adjustable guest RAM budget to both preflight and boot.
+- Show each validated segment and reserved long-mode range with `--check-map`.
+- Probe the local KVM ABI and its capabilities without creating a guest.
+- Report boot mode and ELF load totals in hardware-free image preflight.
 - Hardware-free `--check` preflight, loader/device/I/O/lifecycle regression tests,
   and separate host/ASan/UBSan test targets that run even without KVM.
 - A documented bootstrap memory contract and security boundary/research rationale.
 
 ### Fixed
+- Stop the guest when COM1 or MMIO console output cannot reach the host sink.
+- Treat failed writes of preflight and KVM probe output as command failures.
+- Reject nonregular guest image files before reading, including named pipes.
 - Reject ELF segments that overlap bootstrap tables/stack, overlap one another,
   use unsupported virtual layouts/dynamic linking, or violate alignment rules.
 - Require an entry in file-backed executable bytes and validate before opening

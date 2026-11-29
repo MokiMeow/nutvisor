@@ -47,6 +47,14 @@ nutvisor, the bug is in *your* setup, not the guest. QEMU is the oracle.
 
 ## Self-test
 
+Run `build/nutvisor --probe-kvm` to check the local kernel interface before
+booting a guest. It opens `/dev/kvm` with the same access mode as the VMM,
+prints the ABI version, vCPU run mapping size, and availability of user memory
+and extended CPUID, then closes the device. Exit 1 reports an open error, an
+ABI or mapping mismatch, an ioctl failure, or an unavailable capability.
+The probe creates no VM, vCPU or guest RAM mapping. It checks the system
+interface described in the [Linux KVM API](https://docs.kernel.org/virt/kvm/api.html).
+
 The checks are layered so ordinary CI and cloud containers exercise correctness
 even without virtualization:
 
@@ -56,6 +64,11 @@ even without virtualization:
 | `make test-host` | Above plus NASM/binutils, Bash/coreutils | Unit tests, guest builds, CLI/preflight and sparse-file limits |
 | `make sanitize` | GCC ASan/UBSan | Host suite in separate `build/sanitize` directory |
 | `make test` | Above plus usable `/dev/kvm` | Host suite followed by all five functional guests and failure diagnostics |
+
+With a custom `BUILD` directory, the ELF guest is linked to
+`$(BUILD)/kernel.elf`. Both test runners use that same ELF, so the sanitizer
+and normal suites can build independently. The default build still produces
+`guests/kernel/kernel.elf` for the commands in the getting-started guide.
 
 Loader tests fill RAM with `0xA5` before loading, so missing BSS zero-fill cannot
 hide behind anonymous memory's initial zeros. Rejected fixtures must leave the

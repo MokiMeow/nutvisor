@@ -35,6 +35,78 @@
 #define GDT_CODE_ENTRY    0x00AF9B000000FFFFULL
 #define GDT_DATA_ENTRY    0x00CF93000000FFFFULL
 
+static int check_kvm_api(int kvm_fd) {
+    int api = ioctl(kvm_fd, KVM_GET_API_VERSION, 0);
+    if (api < 0) {
+        perror("KVM_GET_API_VERSION");
+        return -1;
+    }
+    if (api != KVM_API_VERSION) {
+        fprintf(stderr, "unexpected KVM API version %d (want %d)\n",
+                api, KVM_API_VERSION);
+        errno = EPROTO;
+        return -1;
+    }
+    return api;
+}
+
+static int kvm_run_mapping_size(int kvm_fd) {
+    int size = ioctl(kvm_fd, KVM_GET_VCPU_MMAP_SIZE, 0);
+    if (size < 0) {
+        perror("KVM_GET_VCPU_MMAP_SIZE");
+        return -1;
+    }
+    if ((size_t)size < sizeof(struct kvm_run)) {
+        fprintf(stderr, "KVM run mapping is too small: %d bytes\n", size);
+        errno = EPROTO;
+        return -1;
+    }
+    return size;
+}
+
+int vm_probe_host(void) {
+    int fd = open("/dev/kvm", O_RDWR | O_CLOEXEC);
+    if (fd < 0) {
+        perror("open /dev/kvm");
+        return -1;
+    }
+
+    int api = check_kvm_api(fd);
+    int status = -1;
+    if (api < 0)
+        goto done;
+    int size = kvm_run_mapping_size(fd);
+    if (size < 0)
+        goto done;
+    int memory = ioctl(fd, KVM_CHECK_EXTENSION, KVM_CAP_USER_MEMORY);
+    if (memory < 0) {
+        perror("KVM_CHECK_EXTENSION(KVM_CAP_USER_MEMORY)");
+        goto done;
+    }
+    int cpuid = ioctl(fd, KVM_CHECK_EXTENSION, KVM_CAP_EXT_CPUID);
+    if (cpuid < 0) {
+        perror("KVM_CHECK_EXTENSION(KVM_CAP_EXT_CPUID)");
+        goto done;
+    }
+
+    printf("nutvisor: KVM API version=%d, run_mapping_bytes=%d\n", api, size);
+    printf("nutvisor: user_memory=%s, extended_cpuid=%s\n",
+           memory > 0 ? "supported" : "unavailable",
+           cpuid > 0 ? "supported" : "unavailable");
+    if (memory == 0 || cpuid == 0) {
+        fprintf(stderr, "nutvisor: required KVM capabilities are unavailable\n");
+        goto done;
+    }
+    status = 0;
+
+done:
+    if (close(fd) < 0) {
+        perror("close /dev/kvm");
+        return -1;
+    }
+    return status;
+}
+
 int vm_create(struct vm *vm, size_t mem_size) {
     if (!vm) { errno = EINVAL; return -1; }
     memset(vm, 0, sizeof(*vm));
@@ -56,14 +128,8 @@ int vm_create(struct vm *vm, size_t mem_size) {
         goto fail;
     }
 
-    int api = ioctl(vm->kvm_fd, KVM_GET_API_VERSION, 0);
-    if (api != KVM_API_VERSION) {
-        fprintf(stderr, "unexpected KVM API version %d (want %d)\n",
-                api, KVM_API_VERSION);
-        if (api >= 0)
-            errno = EPROTO;
+    if (check_kvm_api(vm->kvm_fd) < 0)
         goto fail;
-    }
 
     vm->vm_fd = ioctl(vm->kvm_fd, KVM_CREATE_VM, 0);
     if (vm->vm_fd < 0) { perror("KVM_CREATE_VM"); goto fail; }
@@ -88,13 +154,9 @@ int vm_create(struct vm *vm, size_t mem_size) {
     if (cpuid_setup(vm) < 0)
         goto fail;
 
-    int run_size = ioctl(vm->kvm_fd, KVM_GET_VCPU_MMAP_SIZE, 0);
-    if (run_size < 0) { perror("KVM_GET_VCPU_MMAP_SIZE"); goto fail; }
-    if ((size_t)run_size < sizeof(struct kvm_run)) {
-        fprintf(stderr, "KVM run mapping is too small: %d bytes\n", run_size);
-        errno = EPROTO;
+    int run_size = kvm_run_mapping_size(vm->kvm_fd);
+    if (run_size < 0)
         goto fail;
-    }
     vm->run_size = (size_t)run_size;
 
     vm->run = mmap(NULL, vm->run_size, PROT_READ | PROT_WRITE,
@@ -183,9 +245,9 @@ static struct kvm_segment data_segment(void) {
 }
 
 static int build_long_mode_tables(struct vm *vm) {
-    if (vm->mem_size < VM_LONG_MODE_STACK + VM_PAGE_SIZE) {
+    if (vm->mem_size < VM_LONG_MODE_MIN_RAM) {
         fprintf(stderr, "long mode requires at least 0x%llx bytes of RAM\n",
-                (unsigned long long)(VM_LONG_MODE_STACK + VM_PAGE_SIZE));
+                (unsigned long long)VM_LONG_MODE_MIN_RAM);
         return -1;
     }
 
@@ -324,7 +386,7 @@ int vm_handle_io(struct vm *vm) {
         if (direction == KVM_EXIT_IO_OUT) {
             memcpy(&value, item, size);
             if (!ioport_write(port, size, value)) {
-                fprintf(stderr, "unhandled I/O write port=0x%x size=%u\n",
+                fprintf(stderr, "I/O write failed port=0x%x size=%u\n",
                         port, size);
                 return -1;
             }
@@ -370,6 +432,8 @@ int vm_run(struct vm *vm) {
                 vm->run->mmio.len,
                 &exit_status);
 
+            if (result == MMIO_OUTPUT_ERROR)
+                return VM_RUN_ERROR;
             if (result == MMIO_UNHANDLED) {
                 fprintf(stderr,
                         "unhandled MMIO %s address=0x%llx len=%u\n",

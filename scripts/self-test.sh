@@ -46,8 +46,9 @@ require_marker() {
 
 vmm=${VMM:-./build/nutvisor}
 build_dir=${BUILD_DIR:-build}
+kernel_elf=${KERNEL_ELF:-guests/kernel/kernel.elf}
 
-run_success elf-kernel "$vmm" guests/kernel/kernel.elf
+run_success elf-kernel "$vmm" "$kernel_elf"
 require_marker "nutvisor: cpuid online"
 require_marker "nutvisor: elf64 kernel online"
 require_marker "nutvisor: guest halted cleanly"

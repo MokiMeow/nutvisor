@@ -66,8 +66,48 @@ on failure. The caller must keep the input image separate from guest RAM.
 The CLI caps the complete input file at 128 MiB before allocation, independently
 of the 64 MiB guest RAM limit. This allows ELF metadata/debug sections while
 preventing unbounded allocation from huge or sparse files. Validation runs before
-opening `/dev/kvm`, and `build/nutvisor --check --elf kernel.elf` performs preflight
-only. This establishes loadability, not successful guest execution.
+opening `/dev/kvm`. `build/nutvisor --check --elf kernel.elf` checks the
+supported load layout.
+
+Guest images must be regular files. The VMM opens the path once, checks its
+type and size on the open descriptor, then reads from that descriptor. ELF
+preflight reads only the ELF header and up to 1,024 program headers, then
+checks the segment ranges against the file size. Boot still reads the image
+bytes before creating the VM. Named pipes and directories are rejected before
+reading. Symbolic links can point to regular files.
+
+Preflight prints the detected format, CPU mode, image size and configured guest
+RAM alongside the entry address. For ELF it counts nonempty `PT_LOAD` segments
+and reports the bytes copied from the file and the bytes zero-filled in guest
+RAM. Both totals come from the segment validation pass.
+
+Use `build/nutvisor --check-map --elf guests/kernel/kernel.elf` to see each
+nonempty load segment's guest-physical and file byte ranges, zero-fill size,
+and ELF flags. Ranges are half-open, so the ending address is excluded.
+Long-mode maps also list the reserved bootstrap tables and stack. ELF flags
+describe the file headers. The initial guest page tables permit access across
+the identity map. The same command accepts flat images with `--real` or
+`--long` and requires no KVM device.
+
+Use `--check-json` for a versioned load map on standard output. Version 1
+reports the format, CPU mode, entry address, image size, guest RAM, loaded
+segments and reserved ranges. Addresses and sizes are decimal integers.
+Each segment lists half-open guest and file ranges. Its `elf_flags` field is
+null for flat images. Validation errors use standard error and leave standard
+output empty. Structured inspection is also available in
+[LLVM's object reader](https://www.llvm.org/docs/CommandGuide/llvm-readobj.html).
+
+The inspection commands return failure if they cannot finish writing the
+report. The host suite uses [Linux's full device](https://man7.org/linux/man-pages/man4/full.4.html)
+when present to exercise this behavior.
+
+`--ram-mib N` reduces the configured guest RAM from the 64 MiB default.
+Real-mode images accept 1 to 64 MiB. Long-mode and ELF images require at
+least 9 MiB to cover the bootstrap stack and its required mapped page.
+Preflight and VM creation use the same limit, and `--check-map` reports the
+selected byte count. The `memory_size` field in the
+[KVM memory-region API](https://docs.kernel.org/virt/kvm/api.html)
+registers exactly this much guest RAM.
 
 ## Entering the kernel
 

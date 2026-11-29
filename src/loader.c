@@ -2,10 +2,13 @@
  * completed before guest RAM is modified, so malformed files fail cleanly. */
 
 #include <elf.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include "loader.h"
 #include "memory_layout.h"
@@ -17,21 +20,20 @@ static bool file_range_valid(uint64_t offset, uint64_t length, size_t size) {
     return offset <= size && length <= size - offset;
 }
 
-static void read_program_header(const uint8_t *image, const Elf64_Ehdr *header,
-                                size_t index, Elf64_Phdr *program) {
-    uint64_t offset = header->e_phoff + index * sizeof(*program);
-
-    memcpy(program, image + offset, sizeof(*program));
+static void read_program_header(const uint8_t *table, size_t index,
+                                Elf64_Phdr *program) {
+    memcpy(program, table + index * sizeof(*program), sizeof(*program));
 }
 
-static int validate_header(const uint8_t *image, size_t image_size,
-                           Elf64_Ehdr *header) {
-    if (image_size < sizeof(*header)) {
+static bool header_fits(size_t image_size) {
+    if (image_size < sizeof(Elf64_Ehdr)) {
         fprintf(stderr, "ELF: file is smaller than the ELF64 header\n");
-        return -1;
+        return false;
     }
-    memcpy(header, image, sizeof(*header));
+    return true;
+}
 
+static int validate_header(const Elf64_Ehdr *header, size_t image_size) {
     if (memcmp(header->e_ident, ELFMAG, SELFMAG) != 0) {
         fprintf(stderr, "ELF: invalid magic\n");
         return -1;
@@ -75,15 +77,15 @@ static int validate_header(const uint8_t *image, size_t image_size,
     return 0;
 }
 
-static int validate_segments(size_t mem_size, const uint8_t *image,
-                             size_t image_size, const Elf64_Ehdr *header) {
-    bool found_load = false;
+static int validate_segments(size_t mem_size, const uint8_t *table,
+                             size_t image_size, const Elf64_Ehdr *header,
+                             struct elf64_image_info *info) {
     bool entry_loaded = false;
     uint64_t previous_end = 0;
 
     for (size_t i = 0; i < header->e_phnum; i++) {
         Elf64_Phdr program;
-        read_program_header(image, header, i, &program);
+        read_program_header(table, i, &program);
 
         if (program.p_type == PT_INTERP || program.p_type == PT_DYNAMIC) {
             fprintf(stderr, "ELF: dynamic linking is not supported\n");
@@ -124,12 +126,15 @@ static int validate_segments(size_t mem_size, const uint8_t *image,
          * contract makes overlap detection linear, including BSS ranges. */
         if (program.p_memsz == 0)
             continue;
-        if (found_load && program.p_paddr < previous_end) {
+        if (info->load_segments != 0 && program.p_paddr < previous_end) {
             fprintf(stderr, "ELF: segment %zu overlaps or is out of order\n", i);
             return -1;
         }
-        found_load = true;
         previous_end = program.p_paddr + program.p_memsz;
+        /* Validated load ranges are non-overlapping and bounded by mem_size. */
+        info->load_segments++;
+        info->file_bytes += program.p_filesz;
+        info->zero_bytes += program.p_memsz - program.p_filesz;
         if ((program.p_flags & PF_X) != 0
                 && header->e_entry >= program.p_paddr
                 && header->e_entry - program.p_paddr < program.p_filesz) {
@@ -137,7 +142,7 @@ static int validate_segments(size_t mem_size, const uint8_t *image,
         }
     }
 
-    if (!found_load) {
+    if (info->load_segments == 0) {
         fprintf(stderr, "ELF: image has no loadable segments\n");
         return -1;
     }
@@ -148,19 +153,145 @@ static int validate_segments(size_t mem_size, const uint8_t *image,
     return 0;
 }
 
-int elf64_validate(const void *image_data, size_t image_size,
-                    size_t mem_size, uint64_t *entry) {
+int elf64_inspect(const void *image_data, size_t image_size, size_t mem_size,
+                  struct elf64_image_info *info) {
     const uint8_t *image = image_data;
     Elf64_Ehdr header;
+    struct elf64_image_info result = {0};
 
-    if (!image || !entry) {
+    if (!image || !info) {
         fprintf(stderr, "ELF: invalid loader arguments\n");
         return -1;
     }
-    if (validate_header(image, image_size, &header) < 0
-            || validate_segments(mem_size, image, image_size, &header) < 0)
+    if (!header_fits(image_size))
         return -1;
-    *entry = header.e_entry;
+    memcpy(&header, image, sizeof(header));
+    if (validate_header(&header, image_size) < 0
+            || validate_segments(mem_size, image + header.e_phoff, image_size,
+                                 &header, &result) < 0)
+        return -1;
+    result.entry = header.e_entry;
+    *info = result;
+    return 0;
+}
+
+int elf64_validate(const void *image, size_t image_size,
+                    size_t mem_size, uint64_t *entry) {
+    struct elf64_image_info info;
+
+    if (!entry) {
+        fprintf(stderr, "ELF: invalid loader arguments\n");
+        return -1;
+    }
+    if (elf64_inspect(image, image_size, mem_size, &info) < 0)
+        return -1;
+    *entry = info.entry;
+    return 0;
+}
+
+static void visit_segments(const uint8_t *table, size_t header_count,
+                           elf64_segment_visitor visit, void *context) {
+    for (size_t i = 0; i < header_count; i++) {
+        Elf64_Phdr program;
+        read_program_header(table, i, &program);
+        if (program.p_type != PT_LOAD || program.p_memsz == 0)
+            continue;
+        const struct elf64_load_segment segment = {
+            .header_index = i,
+            .guest_start = program.p_paddr,
+            .file_offset = program.p_offset,
+            .file_size = program.p_filesz,
+            .memory_size = program.p_memsz,
+            .readable = (program.p_flags & PF_R) != 0,
+            .writable = (program.p_flags & PF_W) != 0,
+            .executable = (program.p_flags & PF_X) != 0,
+        };
+        visit(&segment, context);
+    }
+}
+
+int elf64_visit_load_segments(const void *image_data, size_t image_size,
+                              size_t mem_size, elf64_segment_visitor visit,
+                              void *context) {
+    struct elf64_image_info info;
+    const uint8_t *image = image_data;
+    Elf64_Ehdr header;
+
+    if (!visit || elf64_inspect(image, image_size, mem_size, &info) < 0)
+        return -1;
+    memcpy(&header, image, sizeof(header));
+    visit_segments(image + header.e_phoff, header.e_phnum, visit, context);
+    return 0;
+}
+
+static int read_exact_at(int fd, void *data, size_t size, off_t offset) {
+    uint8_t *next = data;
+    while (size > 0) {
+        ssize_t got = pread(fd, next, size, offset);
+        if (got < 0 && errno == EINTR)
+            continue;
+        if (got < 0) {
+            perror("read ELF metadata");
+            return -1;
+        }
+        if (got == 0) {
+            fprintf(stderr, "ELF: unexpected end of file reading metadata\n");
+            return -1;
+        }
+        next += got;
+        size -= (size_t)got;
+        offset += got;
+    }
+    return 0;
+}
+
+static void copy_segment(const struct elf64_load_segment *segment, void *context) {
+    struct elf64_load_segment **next = context;
+    **next = *segment;
+    (*next)++;
+}
+
+int elf64_inspect_fd(int fd, size_t image_size, size_t mem_size,
+                     struct elf64_image_info *info,
+                     struct elf64_load_segment **out_segments) {
+    Elf64_Ehdr header;
+    struct elf64_image_info result = {0};
+    struct elf64_load_segment *segments = NULL;
+
+    if (!info) {
+        fprintf(stderr, "ELF: invalid loader arguments\n");
+        return -1;
+    }
+    if (!header_fits(image_size) || read_exact_at(fd, &header, sizeof(header), 0) < 0
+            || validate_header(&header, image_size) < 0)
+        return -1;
+
+    size_t bytes = header.e_phnum * sizeof(Elf64_Phdr);
+    uint8_t *table = malloc(bytes);
+    if (!table) {
+        perror("malloc ELF program headers");
+        return -1;
+    }
+    if (read_exact_at(fd, table, bytes, (off_t)header.e_phoff) < 0
+            || validate_segments(mem_size, table, image_size, &header, &result) < 0) {
+        free(table);
+        return -1;
+    }
+
+    if (out_segments) {
+        segments = malloc(result.load_segments * sizeof(*segments));
+        if (!segments) {
+            perror("malloc ELF load segments");
+            free(table);
+            return -1;
+        }
+        struct elf64_load_segment *next = segments;
+        visit_segments(table, header.e_phnum, copy_segment, &next);
+        *out_segments = segments;
+    }
+    free(table);
+    result.entry = header.e_entry;
+    *info = result;
     return 0;
 }
 
@@ -180,7 +311,7 @@ int elf64_load(struct vm *vm, const void *image_data, size_t image_size,
 
     for (size_t i = 0; i < header.e_phnum; i++) {
         Elf64_Phdr program;
-        read_program_header(image, &header, i, &program);
+        read_program_header(image + header.e_phoff, i, &program);
 
         if (program.p_type != PT_LOAD || program.p_memsz == 0)
             continue;
