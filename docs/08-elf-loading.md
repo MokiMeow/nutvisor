@@ -82,6 +82,14 @@ describe the file headers. The initial guest page tables permit access across
 the identity map. The same command accepts flat images with `--real` or
 `--long` and requires no KVM device.
 
+`--ram-mib N` reduces the configured guest RAM from the 64 MiB default.
+Real-mode images accept 1 to 64 MiB. Long-mode and ELF images require at
+least 9 MiB to cover the bootstrap stack and its required mapped page.
+Preflight and VM creation use the same limit, and `--check-map` reports the
+selected byte count. The `memory_size` field in the
+[KVM memory-region API](https://docs.kernel.org/virt/kvm/api.html)
+registers exactly this much guest RAM.
+
 ## Entering the kernel
 
 After loading, set the vCPU to the mode the kernel's entry expects:

@@ -11,7 +11,8 @@
 
 #define REAL_GUEST_LOAD_ADDR 0x1000ULL
 #define LONG_GUEST_LOAD_ADDR 0x100000ULL
-#define GUEST_MEM_SIZE       (64U << 20) /* 64 MiB of guest RAM */
+#define MIB_BYTES            (1U << 20)
+#define MAX_GUEST_RAM_MIB    64U
 #define MAX_IMAGE_SIZE       (128U << 20) /* Includes ELF debug/file metadata. */
 
 enum guest_mode {
@@ -80,12 +81,21 @@ static long read_file(const char *path, unsigned char **out) {
 
 static void usage(FILE *stream, const char *name) {
     fprintf(stream,
-            "usage: %s [--check|--check-map] [--real|--long|--elf] [--] [guest-image]\n"
+            "usage: %s [--check|--check-map] [--real|--long|--elf] [--ram-mib N] [--] [guest-image]\n"
             "       %s --probe-kvm\n"
             "  --check      validate and show load details without opening /dev/kvm\n"
             "  --check-map  validate and show loaded guest ranges without opening /dev/kvm\n"
             "  --probe-kvm  report the local KVM interface without creating a VM\n"
+            "  --ram-mib N  set guest RAM in MiB (1 to 64, default 64)\n"
             "  --help       show this help\n", name, name);
+}
+
+static unsigned long parse_ram_mib(const char *text) {
+    char *end;
+    if (*text < '0' || *text > '9')
+        return 0;
+    unsigned long value = strtoul(text, &end, 10);
+    return *end == '\0' && value <= MAX_GUEST_RAM_MIB ? value : 0;
 }
 
 static void print_segment(const struct elf64_load_segment *segment, void *context) {
@@ -107,6 +117,7 @@ int main(int argc, char **argv) {
     bool check_only = false;
     bool show_map = false;
     bool explicit_mode = false;
+    unsigned long ram_mib = 0;
     int arg = 1;
 
     if (argc == 2 && strcmp(argv[1], "--probe-kvm") == 0)
@@ -126,6 +137,13 @@ int main(int argc, char **argv) {
                     || strcmp(option, "--check-map") == 0)) {
             check_only = true;
             show_map = strcmp(option, "--check-map") == 0;
+        } else if (strcmp(option, "--ram-mib") == 0
+                && ram_mib == 0 && arg + 1 < argc) {
+            ram_mib = parse_ram_mib(argv[++arg]);
+            if (ram_mib == 0) {
+                fprintf(stderr, "nutvisor: --ram-mib requires an integer from 1 to 64\n");
+                return 2;
+            }
         } else if (!explicit_mode && (strcmp(option, "--real") == 0
                     || strcmp(option, "--long") == 0
                     || strcmp(option, "--elf") == 0)) {
@@ -148,6 +166,13 @@ int main(int argc, char **argv) {
             mode = has_suffix(path, ".elf") ? GUEST_MODE_ELF : GUEST_MODE_REAL;
     }
 
+    size_t guest_ram = (ram_mib == 0 ? MAX_GUEST_RAM_MIB : ram_mib) * MIB_BYTES;
+    if (mode != GUEST_MODE_REAL && guest_ram < VM_LONG_MODE_MIN_RAM) {
+        fprintf(stderr, "nutvisor: long mode requires at least %llu bytes of guest RAM\n",
+                VM_LONG_MODE_MIN_RAM);
+        return 1;
+    }
+
     uint64_t load_addr = mode == GUEST_MODE_LONG
         ? LONG_GUEST_LOAD_ADDR : REAL_GUEST_LOAD_ADDR;
     unsigned char *code;
@@ -159,11 +184,11 @@ int main(int argc, char **argv) {
     struct elf64_image_info info = {0};
     int valid;
     if (mode == GUEST_MODE_ELF) {
-        valid = elf64_inspect(code, (size_t)len, GUEST_MEM_SIZE, &info);
+        valid = elf64_inspect(code, (size_t)len, guest_ram, &info);
         if (valid == 0)
             entry = info.entry;
     } else {
-        valid = vm_range_fits(load_addr, (uint64_t)len, GUEST_MEM_SIZE)
+        valid = vm_range_fits(load_addr, (uint64_t)len, guest_ram)
             && (mode != GUEST_MODE_LONG
                 || !vm_boot_range_reserved(load_addr, (uint64_t)len)) ? 0 : -1;
         if (valid < 0)
@@ -176,9 +201,9 @@ int main(int argc, char **argv) {
     if (check_only) {
         printf("nutvisor: image valid, entry=0x%llx\n",
                (unsigned long long)entry);
-        printf("nutvisor: format=%s mode=%s image_bytes=%ld guest_ram_bytes=%u\n",
+        printf("nutvisor: format=%s mode=%s image_bytes=%ld guest_ram_bytes=%zu\n",
                mode == GUEST_MODE_ELF ? "elf64" : "flat",
-               mode == GUEST_MODE_REAL ? "real16" : "long64", len, GUEST_MEM_SIZE);
+               mode == GUEST_MODE_REAL ? "real16" : "long64", len, guest_ram);
         if (mode == GUEST_MODE_ELF)
             printf("nutvisor: load_segments=%zu load_file_bytes=%llu load_zero_bytes=%llu\n",
                    info.load_segments, (unsigned long long)info.file_bytes,
@@ -187,7 +212,7 @@ int main(int argc, char **argv) {
         if (show_map) {
             if (mode == GUEST_MODE_ELF) {
                 map_status = elf64_visit_load_segments(code, (size_t)len,
-                                                        GUEST_MEM_SIZE, print_segment, NULL);
+                                                        guest_ram, print_segment, NULL);
             } else {
                 printf("LOAD[0] guest=[0x%llx,0x%llx) file=[0x0,0x%lx) zero_bytes=0\n",
                        (unsigned long long)load_addr,
@@ -209,7 +234,7 @@ int main(int argc, char **argv) {
     int rc = VM_RUN_ERROR;
     int loaded = -1;
 
-    if (vm_create(&vm, GUEST_MEM_SIZE) == 0) {
+    if (vm_create(&vm, guest_ram) == 0) {
         if (mode == GUEST_MODE_ELF)
             loaded = elf64_load(&vm, code, (size_t)len, &entry);
         else

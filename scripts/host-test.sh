@@ -29,6 +29,11 @@ expect 2 'usage:' "$vmm" --check --check README.md
 expect 2 'usage:' "$vmm" --probe-kvm README.md
 expect 2 'usage:' "$vmm" --check --probe-kvm
 expect 2 'usage:' "$vmm" --check --check-map README.md
+expect 2 'usage:' "$vmm" --ram-mib
+expect 2 'requires an integer from 1 to 64' "$vmm" --ram-mib 0
+expect 2 'requires an integer from 1 to 64' "$vmm" --ram-mib 65
+expect 2 'requires an integer from 1 to 64' "$vmm" --ram-mib 1MiB
+expect 2 'usage:' "$vmm" --ram-mib 16 --ram-mib 32
 expect 0 'image valid, entry=0x100000' "$vmm" --check "$kernel_elf"
 expect 0 'image valid, entry=0x100000' "$vmm" --elf --check "$kernel_elf"
 expect 0 'format=elf64 mode=long64' "$vmm" --check "$kernel_elf"
@@ -43,6 +48,13 @@ expect 0 'LOAD[0] guest=[0x100000,0x100003) file=[0x0,0x3) zero_bytes=0' \
     "$vmm" --check-map --long "$test_dir/tiny"
 expect 0 'RESERVED bootstrap-stack guest=[0x7f0000,0x800000)' \
     "$vmm" --check-map --long "$test_dir/tiny"
+expect 1 'long mode requires at least 8392704 bytes' \
+    "$vmm" --ram-mib 8 --check --long "$test_dir/tiny"
+expect 0 'guest_ram_bytes=9437184' "$vmm" --check-map --ram-mib 9 "$kernel_elf"
+truncate -s $((1048576 - 0x1000)) "$test_dir/ram-boundary"
+expect 0 'guest_ram_bytes=1048576' "$vmm" --ram-mib 1 --check --real "$test_dir/ram-boundary"
+truncate -s $((1048576 - 0x1000 + 1)) "$test_dir/ram-boundary"
+expect 1 'image exceeds RAM' "$vmm" --ram-mib 1 --check --real "$test_dir/ram-boundary"
 expect 0 'image valid, entry=0x1000' "$vmm" --check --real "$build_dir/hello16.bin"
 expect 0 'format=flat mode=real16' "$vmm" --check --real "$build_dir/hello16.bin"
 expect 0 'image valid, entry=0x100000' "$vmm" --check --long "$build_dir/hello64.bin"

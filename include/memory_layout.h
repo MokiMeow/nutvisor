@@ -13,6 +13,7 @@
 #define VM_BOOT_TABLES_END 0x6000ULL
 #define VM_LONG_MODE_STACK 0x800000ULL
 #define VM_STACK_SIZE      0x10000ULL
+#define VM_LONG_MODE_MIN_RAM (VM_LONG_MODE_STACK + VM_PAGE_SIZE)
 
 /* Subtraction avoids wrapping address + length for hostile image metadata. */
 static inline bool vm_range_fits(uint64_t address, uint64_t length,

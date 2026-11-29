@@ -245,9 +245,9 @@ static struct kvm_segment data_segment(void) {
 }
 
 static int build_long_mode_tables(struct vm *vm) {
-    if (vm->mem_size < VM_LONG_MODE_STACK + VM_PAGE_SIZE) {
+    if (vm->mem_size < VM_LONG_MODE_MIN_RAM) {
         fprintf(stderr, "long mode requires at least 0x%llx bytes of RAM\n",
-                (unsigned long long)(VM_LONG_MODE_STACK + VM_PAGE_SIZE));
+                (unsigned long long)VM_LONG_MODE_MIN_RAM);
         return -1;
     }
 
