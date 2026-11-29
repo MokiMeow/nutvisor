@@ -30,9 +30,10 @@ static enum mmio_result control_read(uint64_t offset, uint8_t *data,
 static enum mmio_result control_write(uint64_t offset, const uint8_t *data,
                                       size_t len, uint32_t *exit_status) {
     if (offset == MMIO_DEBUG_ADDR - MMIO_DEVICE_BASE) {
-        for (size_t i = 0; i < len; i++)
-            putchar((int)data[i]);
-        fflush(stdout);
+        if (fwrite(data, 1, len, stdout) != len || fflush(stdout) == EOF) {
+            perror("write MMIO debug output");
+            return MMIO_OUTPUT_ERROR;
+        }
         return MMIO_CONTINUE;
     }
 

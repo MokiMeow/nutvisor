@@ -17,6 +17,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A documented bootstrap memory contract and security boundary/research rationale.
 
 ### Fixed
+- Stop the guest when COM1 or MMIO console output cannot reach the host sink.
 - Treat failed writes of preflight and KVM probe output as command failures.
 - Reject nonregular guest image files before reading, including named pipes.
 - Reject ELF segments that overlap bootstrap tables/stack, overlap one another,

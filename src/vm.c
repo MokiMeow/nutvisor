@@ -386,7 +386,7 @@ int vm_handle_io(struct vm *vm) {
         if (direction == KVM_EXIT_IO_OUT) {
             memcpy(&value, item, size);
             if (!ioport_write(port, size, value)) {
-                fprintf(stderr, "unhandled I/O write port=0x%x size=%u\n",
+                fprintf(stderr, "I/O write failed port=0x%x size=%u\n",
                         port, size);
                 return -1;
             }
@@ -432,6 +432,8 @@ int vm_run(struct vm *vm) {
                 vm->run->mmio.len,
                 &exit_status);
 
+            if (result == MMIO_OUTPUT_ERROR)
+                return VM_RUN_ERROR;
             if (result == MMIO_UNHANDLED) {
                 fprintf(stderr,
                         "unhandled MMIO %s address=0x%llx len=%u\n",

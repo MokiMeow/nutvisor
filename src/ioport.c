@@ -33,6 +33,5 @@ bool ioport_write(uint16_t port, uint8_t size, uint32_t value) {
 
     if (!device || !device->out || size != device->access_size)
         return false;
-    device->out(port, size, value);
-    return true;
+    return device->out(port, size, value);
 }

@@ -9,6 +9,7 @@
 #define MMIO_EXIT_ADDR   (MMIO_DEVICE_BASE + 8U)
 
 enum mmio_result {
+    MMIO_OUTPUT_ERROR = -2,
     MMIO_UNHANDLED = -1,
     MMIO_CONTINUE = 0,
     MMIO_STOP = 1,
