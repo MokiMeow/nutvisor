@@ -17,10 +17,17 @@ This uses NASM, the compiler and linker needed by both projects, Bash, GNU
 Coreutils, and `qemu-system-x86_64`. Set `NUTSHELL_KERNEL` on the Make
 command line to choose a different Nutshell test ELF. Set `NUTSHELL_RAM_MIB`
 to use a RAM budget from 9 to 64 MiB. The default is 16 MiB.
+Quote the whole path value when a sibling directory has spaces.
 
-`build/nutshell-handoff-serial.log` records the kernel self-test. Expect
-`[ok] timer-tick`, `scripted-shell-ok`, and `[ok] kernel-selftest`. The test
-requires a successful debug-port exit as well as the serial results.
+```sh
+make test-nutshell-handoff 'NUTSHELL_KERNEL=../Nutshell checkout/build/test/kernel.bin'
+```
+
+The command prints its artifact directory under `build/`. Its serial log
+contains `[ok] timer-tick`, `scripted-shell-ok`, and `[ok] kernel-selftest`
+when the kernel self-test succeeds. The test requires the debug-port exit
+as well as those serial results. `SHA256SUMS` binds the ELF snapshot, boot
+sector, exported record, disk image and serial log from that run.
 
 Build `build/nutvisor` and run the export directly to save only the handoff.
 
@@ -46,7 +53,8 @@ Its memory map reserves the first MiB for the BIOS area and boot data, with
 the rest available up to the selected RAM size. The kernel reserves its own
 image during physical memory initialization.
 
-QEMU loads the ELF segments independently. The test boot sector reads the
+The exporter and QEMU consume the same run-local snapshot of the ELF. QEMU
+loads its segments independently. The test boot sector reads the
 export from the next disk sector into the specified address after BIOS
 initialization. It enables A20, establishes flat 32-bit protected mode with
 paging disabled, and consumes the preamble before jumping to the ELF entry.
