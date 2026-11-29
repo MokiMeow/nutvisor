@@ -29,6 +29,11 @@ typedef void (*elf64_segment_visitor)(const struct elf64_load_segment *, void *)
 /* Validate without KVM or guest RAM. Output is unchanged on failure. */
 int elf64_inspect(const void *image, size_t image_size, size_t mem_size,
                   struct elf64_image_info *info);
+/* Inspect a regular file using its size from fstat. Outputs are unchanged
+ * on failure. On success, the caller frees any requested segment array. */
+int elf64_inspect_fd(int fd, size_t image_size, size_t mem_size,
+                     struct elf64_image_info *info,
+                     struct elf64_load_segment **out_segments);
 int elf64_validate(const void *image, size_t image_size, size_t mem_size,
                     uint64_t *entry);
 

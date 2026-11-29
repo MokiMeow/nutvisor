@@ -39,7 +39,7 @@ static int has_suffix(const char *text, const char *suffix) {
         && strcmp(text + text_len - suffix_len, suffix) == 0;
 }
 
-static long read_file(const char *path, unsigned char **out) {
+static int open_image(const char *path, long *size) {
     /* Open once and inspect the same descriptor that will be read. */
     int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
     if (fd < 0) { perror(path); return -1; }
@@ -66,32 +66,35 @@ static long read_file(const char *path, unsigned char **out) {
         close(fd);
         return -1;
     }
+    *size = (long)file.st_size;
+    return fd;
+}
+
+static unsigned char *read_file(int fd, const char *path, size_t size) {
     FILE *f = fdopen(fd, "rb");
     if (!f) {
         perror("fdopen guest image");
         close(fd);
-        return -1;
+        return NULL;
     }
 
-    long size = (long)file.st_size;
-    unsigned char *buf = malloc((size_t)size);
+    unsigned char *buf = malloc(size);
     if (!buf) {
         perror("malloc guest image");
         fclose(f);
-        return -1;
+        return NULL;
     }
-    if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
+    if (fread(buf, 1, size, f) != size) {
         if (ferror(f))
             perror("read guest image");
         else
             fprintf(stderr, "%s: unexpected end of file\n", path);
         free(buf);
         fclose(f);
-        return -1;
+        return NULL;
     }
     fclose(f);
-    *out = buf;
-    return size;
+    return buf;
 }
 
 static void usage(FILE *stream, const char *name) {
@@ -124,8 +127,7 @@ static unsigned long parse_ram_mib(const char *text) {
     return *end == '\0' && value <= MAX_GUEST_RAM_MIB ? value : 0;
 }
 
-static void print_segment(const struct elf64_load_segment *segment, void *context) {
-    (void)context;
+static void print_segment(const struct elf64_load_segment *segment) {
     printf("LOAD[%zu] guest=[0x%llx,0x%llx) file=[0x%llx,0x%llx)"
            " zero_bytes=%llu elf_flags=%c%c%c\n",
            segment->header_index, (unsigned long long)segment->guest_start,
@@ -137,11 +139,7 @@ static void print_segment(const struct elf64_load_segment *segment, void *contex
            segment->executable ? 'x' : '-');
 }
 
-static void print_json_segment(const struct elf64_load_segment *segment, void *context) {
-    bool *first = context;
-    if (!*first)
-        putchar(',');
-    *first = false;
+static void print_json_segment(const struct elf64_load_segment *segment) {
     printf("{\"header_index\":%zu,\"guest_start\":%llu,\"guest_end\":%llu,"
            "\"file_start\":%llu,\"file_end\":%llu,\"zero_bytes\":%llu,"
            "\"elf_flags\":\"%c%c%c\"}",
@@ -154,17 +152,20 @@ static void print_json_segment(const struct elf64_load_segment *segment, void *c
            segment->executable ? 'x' : '-');
 }
 
-static int print_json_map(enum guest_mode mode, size_t guest_ram, uint64_t entry,
-                          const unsigned char *code, size_t len) {
+static void print_json_map(enum guest_mode mode, size_t guest_ram, uint64_t entry,
+                           size_t len, const struct elf64_image_info *info,
+                           const struct elf64_load_segment *segments) {
     printf("{\"schema_version\":1,\"format\":\"%s\",\"mode\":\"%s\",\"entry\":%llu,"
            "\"image_bytes\":%zu,\"guest_ram_bytes\":%zu,\"segments\":[",
            mode == GUEST_MODE_ELF ? "elf64" : "flat",
            mode == GUEST_MODE_REAL ? "real16" : "long64",
            (unsigned long long)entry, len, guest_ram);
-    int status = 0;
     if (mode == GUEST_MODE_ELF) {
-        bool first = true;
-        status = elf64_visit_load_segments(code, len, guest_ram, print_json_segment, &first);
+        for (size_t i = 0; i < info->load_segments; i++) {
+            if (i > 0)
+                putchar(',');
+            print_json_segment(&segments[i]);
+        }
     } else {
         printf("{\"header_index\":0,\"guest_start\":%llu,\"guest_end\":%llu,"
                "\"file_start\":0,\"file_end\":%zu,\"zero_bytes\":0,\"elf_flags\":null}",
@@ -177,7 +178,6 @@ static int print_json_map(enum guest_mode mode, size_t guest_ram, uint64_t entry
                VM_PAGE_TABLE_PML4, VM_BOOT_TABLES_END,
                VM_LONG_MODE_STACK - VM_STACK_SIZE, VM_LONG_MODE_STACK);
     puts("]}");
-    return status;
 }
 
 static int finish_inspection(int status) {
@@ -186,6 +186,51 @@ static int finish_inspection(int status) {
         return 1;
     }
     return status < 0 ? 1 : 0;
+}
+
+static bool flat_image_valid(enum guest_mode mode, uint64_t load_addr,
+                             size_t len, size_t guest_ram) {
+    if (vm_range_fits(load_addr, len, guest_ram)
+            && (mode != GUEST_MODE_LONG || !vm_boot_range_reserved(load_addr, len)))
+        return true;
+    fprintf(stderr, "guest image exceeds RAM or overlaps bootstrap memory\n");
+    return false;
+}
+
+static int print_inspection(enum inspection inspection, enum guest_mode mode,
+                            long len, size_t guest_ram, uint64_t entry,
+                            const struct elf64_image_info *info,
+                            const struct elf64_load_segment *segments) {
+    if (inspection == INSPECT_JSON) {
+        print_json_map(mode, guest_ram, entry, (size_t)len, info, segments);
+    } else {
+        printf("nutvisor: image valid, entry=0x%llx\n", (unsigned long long)entry);
+        printf("nutvisor: format=%s mode=%s image_bytes=%ld guest_ram_bytes=%zu\n",
+               mode == GUEST_MODE_ELF ? "elf64" : "flat",
+               mode == GUEST_MODE_REAL ? "real16" : "long64", len, guest_ram);
+        if (mode == GUEST_MODE_ELF)
+            printf("nutvisor: load_segments=%zu load_file_bytes=%llu load_zero_bytes=%llu\n",
+                   info->load_segments, (unsigned long long)info->file_bytes,
+                   (unsigned long long)info->zero_bytes);
+        if (inspection == INSPECT_MAP) {
+            if (mode == GUEST_MODE_ELF) {
+                for (size_t i = 0; i < info->load_segments; i++)
+                    print_segment(&segments[i]);
+            } else {
+                printf("LOAD[0] guest=[0x%llx,0x%llx) file=[0x0,0x%lx) zero_bytes=0\n",
+                       (unsigned long long)entry,
+                       (unsigned long long)(entry + (uint64_t)len),
+                       (unsigned long)len);
+            }
+            if (mode != GUEST_MODE_REAL) {
+                printf("RESERVED bootstrap-tables guest=[0x%llx,0x%llx)\n",
+                       VM_PAGE_TABLE_PML4, VM_BOOT_TABLES_END);
+                printf("RESERVED bootstrap-stack guest=[0x%llx,0x%llx)\n",
+                       VM_LONG_MODE_STACK - VM_STACK_SIZE, VM_LONG_MODE_STACK);
+            }
+        }
+    }
+    return finish_inspection(0);
 }
 
 int main(int argc, char **argv) {
@@ -250,64 +295,39 @@ int main(int argc, char **argv) {
 
     uint64_t load_addr = mode == GUEST_MODE_LONG
         ? LONG_GUEST_LOAD_ADDR : REAL_GUEST_LOAD_ADDR;
-    unsigned char *code;
-    long len = read_file(path, &code);
-    if (len < 0)
+    long len;
+    int fd = open_image(path, &len);
+    if (fd < 0)
+        return 1;
+    if (inspection != INSPECT_NONE && mode == GUEST_MODE_ELF) {
+        struct elf64_image_info info;
+        struct elf64_load_segment *segments = NULL;
+        struct elf64_load_segment **map = inspection == INSPECT_TEXT ? NULL : &segments;
+        int status = elf64_inspect_fd(fd, (size_t)len, guest_ram, &info, map);
+        close(fd);
+        if (status < 0)
+            return 1;
+        status = print_inspection(inspection, mode, len, guest_ram, info.entry,
+                                  &info, segments);
+        free(segments);
+        return status;
+    }
+
+    unsigned char *code = read_file(fd, path, (size_t)len);
+    if (!code)
         return 1;
 
     uint64_t entry = load_addr;
-    struct elf64_image_info info = {0};
-    int valid;
-    if (mode == GUEST_MODE_ELF) {
-        valid = elf64_inspect(code, (size_t)len, guest_ram, &info);
-        if (valid == 0)
-            entry = info.entry;
-    } else {
-        valid = vm_range_fits(load_addr, (uint64_t)len, guest_ram)
-            && (mode != GUEST_MODE_LONG
-                || !vm_boot_range_reserved(load_addr, (uint64_t)len)) ? 0 : -1;
-        if (valid < 0)
-            fprintf(stderr, "guest image exceeds RAM or overlaps bootstrap memory\n");
-    }
-    if (valid < 0) {
+    bool valid = mode == GUEST_MODE_ELF
+        ? elf64_validate(code, (size_t)len, guest_ram, &entry) == 0
+        : flat_image_valid(mode, load_addr, (size_t)len, guest_ram);
+    if (!valid) {
         free(code);
         return 1;
     }
-    if (inspection == INSPECT_JSON) {
-        int status = print_json_map(mode, guest_ram, entry, code, (size_t)len);
-        free(code);
-        return finish_inspection(status);
-    }
     if (inspection != INSPECT_NONE) {
-        printf("nutvisor: image valid, entry=0x%llx\n",
-               (unsigned long long)entry);
-        printf("nutvisor: format=%s mode=%s image_bytes=%ld guest_ram_bytes=%zu\n",
-               mode == GUEST_MODE_ELF ? "elf64" : "flat",
-               mode == GUEST_MODE_REAL ? "real16" : "long64", len, guest_ram);
-        if (mode == GUEST_MODE_ELF)
-            printf("nutvisor: load_segments=%zu load_file_bytes=%llu load_zero_bytes=%llu\n",
-                   info.load_segments, (unsigned long long)info.file_bytes,
-                   (unsigned long long)info.zero_bytes);
-        int map_status = 0;
-        if (inspection == INSPECT_MAP) {
-            if (mode == GUEST_MODE_ELF) {
-                map_status = elf64_visit_load_segments(code, (size_t)len,
-                                                        guest_ram, print_segment, NULL);
-            } else {
-                printf("LOAD[0] guest=[0x%llx,0x%llx) file=[0x0,0x%lx) zero_bytes=0\n",
-                       (unsigned long long)load_addr,
-                       (unsigned long long)(load_addr + (uint64_t)len),
-                       (unsigned long)len);
-            }
-            if (mode != GUEST_MODE_REAL) {
-                printf("RESERVED bootstrap-tables guest=[0x%llx,0x%llx)\n",
-                       VM_PAGE_TABLE_PML4, VM_BOOT_TABLES_END);
-                printf("RESERVED bootstrap-stack guest=[0x%llx,0x%llx)\n",
-                       VM_LONG_MODE_STACK - VM_STACK_SIZE, VM_LONG_MODE_STACK);
-            }
-        }
         free(code);
-        return finish_inspection(map_status);
+        return print_inspection(inspection, mode, len, guest_ram, entry, NULL, NULL);
     }
 
     struct vm vm;

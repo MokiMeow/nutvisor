@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include "loader.h"
 #include "memory_layout.h"
@@ -116,6 +117,41 @@ static void test_load_map(void) {
     assert(segments[1].guest_start == LOAD_ADDR + 0x1000 && segments[1].file_offset == 0);
     assert(segments[1].file_size == 0 && segments[1].memory_size == 64);
     assert(segments[1].readable && segments[1].writable && !segments[1].executable);
+}
+
+static void test_file_metadata_snapshot(void) {
+    fixture();
+    Elf64_Ehdr h = header();
+    Elf64_Phdr p = segment(0);
+    h.e_phoff = 16384;
+    set_header(h);
+    FILE *file = tmpfile();
+    assert(file);
+    int fd = fileno(file);
+    assert(pwrite(fd, image, sizeof(image), 0) == (ssize_t)sizeof(image));
+    assert(pwrite(fd, &p, sizeof(p), (off_t)h.e_phoff) == (ssize_t)sizeof(p));
+    assert(lseek(fd, 7, SEEK_SET) == 7);
+
+    size_t image_size = (size_t)h.e_phoff + sizeof(p);
+    struct elf64_image_info info;
+    struct elf64_load_segment *map = NULL;
+    assert(elf64_inspect_fd(fd, image_size, RAM_SIZE, &info, &map) == 0);
+    assert(info.entry == LOAD_ADDR && info.load_segments == 1);
+    assert(info.file_bytes == 16 && info.zero_bytes == 16);
+    assert(map[0].header_index == 0 && map[0].guest_start == LOAD_ADDR);
+    assert(map[0].file_offset == 512 && map[0].file_size == 16);
+    assert(map[0].memory_size == 32 && map[0].executable);
+    assert(lseek(fd, 0, SEEK_CUR) == 7);
+    free(map);
+
+    /* A file can shrink since its size was captured by the caller. */
+    assert(ftruncate(fd, (off_t)image_size - 1) == 0);
+    info.entry = UINT64_MAX;
+    map = NULL;
+    assert(elf64_inspect_fd(fd, image_size, RAM_SIZE, &info, &map) == -1);
+    assert(info.entry == UINT64_MAX && map == NULL);
+    assert(fclose(file) == 0);
+    cases += 2;
 }
 
 static void test_headers(void) {
@@ -238,6 +274,7 @@ int main(void) {
     test_segments();
     test_multiple_segments();
     test_load_map();
+    test_file_metadata_snapshot();
     /* Headers may start at an unaligned host address. */
     fixture();
     unsigned char unaligned[IMAGE_SIZE + 1];

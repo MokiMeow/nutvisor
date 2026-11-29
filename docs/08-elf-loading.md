@@ -66,13 +66,15 @@ on failure. The caller must keep the input image separate from guest RAM.
 The CLI caps the complete input file at 128 MiB before allocation, independently
 of the 64 MiB guest RAM limit. This allows ELF metadata/debug sections while
 preventing unbounded allocation from huge or sparse files. Validation runs before
-opening `/dev/kvm`, and `build/nutvisor --check --elf kernel.elf` performs preflight
-only. This establishes loadability, not successful guest execution.
+opening `/dev/kvm`. `build/nutvisor --check --elf kernel.elf` checks the
+supported load layout.
 
 Guest images must be regular files. The VMM opens the path once, checks its
-type and size on the open descriptor, then reads from that descriptor. Named
-pipes and directories are rejected before reading. Symbolic links can point
-to regular files.
+type and size on the open descriptor, then reads from that descriptor. ELF
+preflight reads only the ELF header and up to 1,024 program headers, then
+checks the segment ranges against the file size. Boot still reads the image
+bytes before creating the VM. Named pipes and directories are rejected before
+reading. Symbolic links can point to regular files.
 
 Preflight prints the detected format, CPU mode, image size and configured guest
 RAM alongside the entry address. For ELF it counts nonempty `PT_LOAD` segments
