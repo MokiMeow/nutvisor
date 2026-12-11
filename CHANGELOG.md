@@ -7,6 +7,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Report minimum guest RAM and remaining space above the load layout in `--check-map`.
 - Emit a versioned load map for scripts with `--check-json`.
 - Apply an adjustable guest RAM budget to both preflight and boot.
 - Show each validated segment and reserved long-mode range with `--check-map`.

@@ -62,3 +62,12 @@ These reservations prevent setup from erasing loaded code/data and initial stack
 writes from corrupting an otherwise valid ELF. They do not apply to `--real`
 blobs, which do not use the long-mode bootstrap. The loader does not prevent a
 running guest from deliberately modifying its own page tables or stack.
+
+### Size a guest before boot
+
+Run `build/nutvisor --check-map guests/kernel/kernel.elf`. The
+`minimum_ram_mib` value is the smallest whole MiB setting that fits the
+image and bootstrap layout. It accounts for holes between segments, zero
+fill and the long-mode stack reservation. `trailing_bytes` counts bytes
+above the required range at the selected RAM size. Leave room for guest
+allocations. These values describe the load layout only.

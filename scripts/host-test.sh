@@ -49,6 +49,11 @@ expect 0 'LOAD[0] guest=[0x100000,0x100003) file=[0x0,0x3) zero_bytes=0' \
     "$vmm" --check-map --long "$test_dir/tiny"
 expect 0 'RESERVED bootstrap-stack guest=[0x7f0000,0x800000)' \
     "$vmm" --check-map --long "$test_dir/tiny"
+expect 0 "minimum_ram_mib=1 trailing_bytes=1044477" "$vmm" --check-map --ram-mib 1 --real "$test_dir/tiny"
+expect 0 "minimum_ram_mib=9 trailing_bytes=1044480" "$vmm" --check-map --ram-mib 9 --long "$test_dir/tiny"
+expect 0 "minimum_ram_mib=9 " "$vmm" --check-map "$kernel_elf"
+truncate -s 1044481 "$test_dir/boundary"
+expect 0 "minimum_ram_mib=2 " "$vmm" --check-map --real "$test_dir/boundary"
 expected_json='{"schema_version":1,"format":"flat","mode":"real16","entry":4096,"image_bytes":3,"guest_ram_bytes":1048576,"segments":[{"header_index":0,"guest_start":4096,"guest_end":4099,"file_start":0,"file_end":3,"zero_bytes":0,"elf_flags":null}],"reserved":[]}'
 expect 0 "$expected_json" "$vmm" --check-json --ram-mib 1 --real "$test_dir/tiny"
 grep -Fxq -- "$expected_json" "$test_dir/output"
