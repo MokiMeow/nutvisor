@@ -124,6 +124,11 @@ ELF guests must be static, identity-mapped x86-64 executables; input files are
 limited to 128 MiB. See the [ELF contract](docs/08-elf-loading.md) for reserved
 memory, alignment and entry-point restrictions. Preflight does not execute code.
 
+Download the [offline memory viewer](docs/assets/memory-map.html) and open
+it in a browser. Try the included Nutshell example, select **Zoom to range**
+and locate an address to see which bytes came from disk. You can also
+[load your own JSON report](docs/05-guest-memory.md#explore-a-load-map-offline).
+
 With a sibling Nutshell checkout, `make test-nutshell-handoff` exercises an
 exported Multiboot2 handoff and the real Nutshell self-test ELF in QEMU TCG.
 See the [build commands and handoff format](docs/12-nutshell-handoff.md).

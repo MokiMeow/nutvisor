@@ -7,6 +7,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Explore load maps offline, zoom into one range and trace a guest address to its file offset.
 - Report minimum guest RAM and remaining space above the load layout in `--check-map`.
 - Emit a versioned load map for scripts with `--check-json`.
 - Apply an adjustable guest RAM budget to both preflight and boot.

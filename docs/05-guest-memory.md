@@ -71,3 +71,34 @@ image and bootstrap layout. It accounts for holes between segments, zero
 fill and the long-mode stack reservation. `trailing_bytes` counts bytes
 above the required range at the selected RAM size. Leave room for guest
 allocations. These values describe the load layout only.
+
+### Explore a load map offline
+
+Save [memory-map.html](assets/memory-map.html) as a file and open it in a
+modern browser with JavaScript enabled. Choose **Open JSON** and select a
+version 1 load report of up to 1 MiB. The viewer reads the report locally.
+It has no remote resources and does not open guest binaries.
+
+```sh
+make all
+build/nutvisor --check-json guests/kernel/kernel.elf > build/map.json
+build/nutvisor --check-map guests/kernel/kernel.elf
+```
+
+Select a range, then **Zoom to range** to separate its file bytes and
+zero fill. Enter a decimal or hexadecimal address and choose **Locate**.
+The first byte after a range belongs to the next range or a gap. The viewer
+widens small bands to keep them visible. Read the numeric bounds for exact
+addresses. A gap describes the initial load layout only.
+
+The four bundled reports were captured from the example kernel, the flat
+16-bit and 64-bit guests, and the sibling Nutshell test kernel. The last
+uses `--elf ../nutshell/build/test/kernel.bin` since its extension is
+`.bin`. Local builds can differ. Try `0x800000` in a long-mode example.
+One mapped page above the stack pointer explains the 9 MiB minimum even
+when all segments fit below 8 MiB. The viewer checks basic consistency.
+The loader remains authoritative for image validation.
+
+After `make all`, optionally run `node --test tests/memory-map.test.mjs`
+with Node 20 or newer to compare viewer sizing against CLI output and
+check the sample boundaries. The VMM build and the viewer need no Node runtime.
