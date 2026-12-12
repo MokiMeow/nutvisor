@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Guest memory · nutvisor</title>
+<style>
+* { box-sizing:border-box }
+:root { --ink:#16273a; --soft:#52657b; --line:#d8e0e8; --blue:#124ac9; --mono:ui-monospace,Consolas,monospace }
+body { background:#f5f7fa; color:var(--ink); font:15px/1.5 system-ui,sans-serif; margin:0 }
+main { max-width:1080px; margin:auto; padding:24px 32px }
+header,.title,.controls,.legend,.axis,.bar,.tools { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+header,.title,.axis,.bar { justify-content:space-between }
+header { border-bottom:1px solid var(--line); padding-bottom:18px; color:var(--soft); font-size:13px }
+strong { font-weight:650; color:var(--ink) }
+.brand { display:flex; align-items:center; gap:9px; font-size:18px; letter-spacing:-.7px }
+.brand:before { content:""; width:27px; height:23px; transform:skew(-16deg); background:repeating-linear-gradient(90deg,var(--blue) 0 6px,transparent 6px 10px) }
+.title { margin:28px 0 20px }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(28px,4vw,42px); letter-spacing:-.055em; line-height:1.15 }
+h2 { font-size:19px; letter-spacing:-.03em }
+small,.hint,.axis { font-size:13px; color:var(--soft) }
+button,select,input { font:inherit; color:inherit; background:white; border:1px solid #bbc8d7; border-radius:8px; padding:9px 13px; min-height:44px; max-width:100% }
+button,select { cursor:pointer }
+button:hover,select:hover { border-color:var(--blue) }
+:focus-visible { outline:3px solid #267af4; outline-offset:3px }
+.primary { color:white; background:var(--blue); border-color:var(--blue); font-weight:600 }
+.primary:hover { background:#093597 }
+#issue { color:#a32913; margin-bottom:12px }
+#issue:empty { display:none }
+#source { overflow-wrap:anywhere; margin-top:6px; color:var(--soft) }
+.summary { background:#10263d; color:white; padding:24px 28px; border-radius:16px }
+.metrics { display:grid; grid-template-columns:repeat(3,1fr); gap:16px }
+.metrics div+div { border-left:1px solid #3e5164; padding-left:28px }
+.metrics span { color:#bccfe3; font-size:14px }
+.metrics b { display:block; font-size:clamp(24px,3.2vw,38px); letter-spacing:-.045em; font-weight:550; font-variant-numeric:tabular-nums }
+#minimum { color:#82e3d6 }
+#track { position:relative; height:58px; margin:10px 0 6px; background:repeating-linear-gradient(90deg,#364c63 0 1px,transparent 1px 6.25%),#203951; border-radius:5px; overflow:hidden }
+#track i { position:absolute; top:0; bottom:0; min-width:7px }
+.load { background:#7bb5ff }
+.zero { background:repeating-linear-gradient(120deg,#8ce5d7 0 4px,#4ead9c 4px 6px) }
+.bar { margin-top:16px; padding-top:16px; border-top:1px solid #364c63 }
+.bar label { cursor:pointer; display:flex; align-items:center; gap:8px; font-size:14px; min-height:40px }
+.bar input { width:18px; height:18px; min-height:0; padding:0; margin:0; accent-color:#82e3d6 }
+#scale { color:#c2d3e5; font:13px var(--mono) }
+.reserved { background:repeating-linear-gradient(120deg,#ffca81 0 3px,#b87c35 3px 5px) }
+#track .probe { background:#fff; top:0; bottom:0; min-width:2px; box-shadow:0 0 0 1px #112230 }
+.axis { color:#c2d3e5; font:12px var(--mono) }
+.legend { margin-top:16px; gap:18px; color:#e1ebf7; font-size:13px }
+.legend span { display:flex; align-items:center; gap:8px }
+.legend i { display:inline-block; height:11px; width:13px; border-radius:2px }
+.legend .probe { width:2px; background:white }
+.grid { display:grid; grid-template-columns:1.25fr 1fr; gap:18px; margin:18px 0 }
+section { background:white; padding:22px; border:1px solid var(--line); border-radius:14px; min-width:0 }
+section p { margin:6px 0 15px }
+#ranges { display:grid; gap:6px }
+#ranges button { display:flex; align-items:center; gap:12px; text-align:left; width:100%; padding:9px 12px; border-color:transparent; background:#f5f7fa }
+#ranges button:hover { border-color:#9cb2d7 }
+#ranges button[aria-pressed=true] { border-color:var(--blue); background:#eef4ff }
+#ranges i { width:6px; height:34px; border-radius:3px; flex:none }
+#ranges span { flex:1 }
+code,#address { font:13px/1.6 var(--mono) }
+#ranges code { display:block; font-size:12px; color:var(--soft) }
+#ranges b { font-weight:550; font-size:14px }
+.tools { flex-wrap:nowrap; gap:8px; margin:18px 0 12px }
+#address { flex:1; min-width:0; font-size:16px; width:100% }
+#result { display:block; background:#edf4ff; color:#123e81; padding:14px; border-radius:8px; overflow-wrap:anywhere; min-height:84px }
+#result b { display:block; margin-bottom:5px }
+#boundary:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px }
+#boundary button { font-size:13px; padding:8px 4px; font-weight:600 }
+#boundary code { display:block; font-weight:400 }
+#boundary [aria-pressed=true] { background:#e1f6f1; border-color:#16776f; color:#105c55 }
+#entry { font-size:13px; border:none; background:transparent; color:var(--blue); padding:0 2px; text-decoration:underline; text-underline-offset:3px }
+footer { padding-bottom:18px }
+@media (max-width:810px) {
+  main { padding:16px }
+  .grid { grid-template-columns:1fr }
+  section,.summary { padding:16px }
+  .metrics { gap:10px }
+  .metrics div+div { padding-left:12px }
+  .metrics b { font-size:22px }
+}
+@media (max-width:540px) {
+  .controls { width:100%; gap:8px }
+  select { flex:1; min-width:0; width:0 }
+  .metrics { grid-template-columns:1fr }
+  .metrics div,.metrics div+div { display:flex; align-items:center; justify-content:space-between; border:0; padding:0 }
+  #ranges button { padding:8px; gap:8px }
+  .legend { gap:12px }
+  .title { margin-top:20px }
+  .grid { gap:12px }
+}
+</style>
+<main>
+  <header><strong class="brand">nutvisor</strong>Offline viewer</header>
+  <div class="title">
+    <div><h1>Guest memory</h1><p id="source"></p></div>
+    <div class="controls">
+      <select id="examples" aria-label="Example layout">
+        <option value="0">Kernel ELF</option><option value="1">Real mode</option>
+        <option value="2">Long mode</option><option value="3">Nutshell test</option>
+        <option value="file" hidden disabled>Imported map</option>
+      </select>
+      <button class="primary" id="open">Open JSON</button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+  </div>
+  <p role="alert" id="issue"></p>
+  <noscript>Enable JavaScript to open a local memory report.</noscript>
+  <div class="summary">
+    <div class="metrics">
+      <div><span>Guest RAM</span><b id="ram"></b></div>
+      <div><span>Minimum RAM</span><b id="minimum"></b></div>
+      <div><span>Above required layout</span><b id="trailing"></b></div>
+    </div>
+    <div class="bar">
+      <span id="scale"></span>
+      <label><input type="checkbox" id="zoom">Zoom to range</label>
+    </div>
+    <div id="track" aria-hidden="true"></div>
+    <div class="axis" aria-hidden="true"><span id="start"></span><span id="end"></span></div>
+    <div class="legend">
+      <span><i class="load"></i>File data</span><span><i class="zero"></i>Zero fill</span><span><i class="reserved"></i>Reserved</span>
+      <span><i class="probe"></i>Address</span>
+    </div>
+  </div>
+  <div class="grid">
+    <section>
+      <h2>Memory ranges</h2>
+      <p class="hint">Select a range to inspect its first byte.</p>
+      <div id="ranges"></div>
+    </section>
+    <section id="lookup">
+      <h2><label for="address">Address lookup</label></h2>
+      <p class="hint">Enter a decimal address or use a 0x prefix for hex.</p>
+      <form class="tools" id="search">
+        <input id="address" autocomplete="off" spellcheck="false" maxlength="20">
+        <button>Locate</button>
+      </form>
+      <output id="result" for="address" aria-live="polite"></output>
+      <div id="boundary" role="group" aria-label="File and zero-fill boundary" hidden>
+        <button id="last">Last file byte<code></code></button>
+        <button id="first">First zero byte<code></code></button>
+      </div>
+      <button id="entry"></button>
+    </section>
+  </div>
+  <footer class="hint">The map shows the initial layout. Range ends are exclusive. Tiny ranges are widened for visibility.
+    Open a <code>nutvisor --check-json</code> report to inspect your own image. Files stay in this browser.</footer>
+</main>
+<script id="samples" type="application/json">
+[
+{"schema_version":1,"format":"elf64","mode":"long64","entry":1048576,"image_bytes":5256,"guest_ram_bytes":67108864,"segments":[{"header_index":0,"guest_start":1048576,"guest_end":1048829,"file_start":4096,"file_end":4349,"zero_bytes":0,"elf_flags":"r-x"},{"header_index":1,"guest_start":1052672,"guest_end":1052680,"file_start":0,"file_end":0,"zero_bytes":8,"elf_flags":"rw-"}],"reserved":[{"name":"bootstrap-tables","guest_start":8192,"guest_end":24576},{"name":"bootstrap-stack","guest_start":8323072,"guest_end":8388608}]},
+{"schema_version":1,"format":"flat","mode":"real16","entry":4096,"image_bytes":68,"guest_ram_bytes":1048576,"segments":[{"header_index":0,"guest_start":4096,"guest_end":4164,"file_start":0,"file_end":68,"zero_bytes":0,"elf_flags":null}],"reserved":[]},
+{"schema_version":1,"format":"flat","mode":"long64","entry":1048576,"image_bytes":64,"guest_ram_bytes":16777216,"segments":[{"header_index":0,"guest_start":1048576,"guest_end":1048640,"file_start":0,"file_end":64,"zero_bytes":0,"elf_flags":null}],"reserved":[{"name":"bootstrap-tables","guest_start":8192,"guest_end":24576},{"name":"bootstrap-stack","guest_start":8323072,"guest_end":8388608}]},
+{"schema_version":1,"format":"elf64","mode":"long64","entry":1048608,"image_bytes":41488,"guest_ram_bytes":67108864,"segments":[{"header_index":0,"guest_start":1048576,"guest_end":1198472,"file_start":4096,"file_end":30761,"zero_bytes":123231,"elf_flags":"rwx"}],"reserved":[{"name":"bootstrap-tables","guest_start":8192,"guest_end":24576},{"name":"bootstrap-stack","guest_start":8323072,"guest_end":8388608}]}
+]
+</script>
+<script id="layout">
+"use strict";
+const MiB = 1048576;
+const hex = n => "0x" + n.toString(16);
+const names = {"bootstrap-stack":"Bootstrap stack", "bootstrap-tables":"Bootstrap tables"};
+
+
+function size(n) {
+  if (n && n % MiB === 0) return n / MiB + " MiB";
+  if (n && n % 1024 === 0) return (n / 1024).toLocaleString("en-US") + " KiB";
+  return n.toLocaleString("en-US") + " B";
+}
+
+function readMap(data) {
+  function check(condition) {
+    if (!condition) throw new Error("Expected a nutvisor --check-json v1 report with consistent ranges.");
+  }
+  const uint = n => Number.isSafeInteger(n) && n >= 0;
+  const ram = data?.guest_ram_bytes;
+  check(data?.schema_version === 1 && ["flat","elf64"].includes(data.format) &&
+    ["real16","long64"].includes(data.mode) && uint(data.entry) &&
+    uint(ram) && ram >= MiB && ram <= 64 * MiB && ram % MiB === 0 &&
+    uint(data.image_bytes) && data.image_bytes > 0 &&
+    Array.isArray(data.segments) && data.segments.length > 0 && data.segments.length <= 1024 &&
+    Array.isArray(data.reserved) && data.reserved.length === (data.mode === "long64" ? 2 : 0));
+  const ranges = [];
+  for (const s of data.segments) {
+    check(s && uint(s.header_index) && uint(s.file_start) && uint(s.file_end) &&
+      s.file_start <= s.file_end && s.file_end <= data.image_bytes && uint(s.zero_bytes) &&
+      s.file_end - s.file_start + s.zero_bytes === s.guest_end - s.guest_start &&
+      (data.format === "flat" ? s.elf_flags === null :
+        typeof s.elf_flags === "string" && /^[r-][w-][x-]$/.test(s.elf_flags)));
+    ranges.push({ ...s, label: data.format === "flat" ? "Flat image" : "Load " + s.header_index,
+      kind:"load" });
+  }
+  for (const r of data.reserved) {
+    check(r && typeof r.name === "string" && Object.hasOwn(names, r.name));
+    ranges.push({ ...r, label:names[r.name], kind:"reserved" });
+  }
+  ranges.sort((a,b) => a.guest_start - b.guest_start);
+  let end = 0;
+  for (const r of ranges) {
+    check(uint(r.guest_start) && uint(r.guest_end) && r.guest_start >= end &&
+      r.guest_start < r.guest_end && r.guest_end <= ram);
+    end = r.guest_end;
+  }
+  check(ranges.some(r => r.kind === "load" && r.guest_start <= data.entry &&
+    data.entry < r.guest_end - r.zero_bytes));
+  // v1 omits VM_LONG_MODE_MIN_RAM. The initial stack pointer must
+  // have one mapped page above it, even though that page is not reserved.
+  if (data.mode === "long64") {
+    const stack = ranges.find(r => r.name === "bootstrap-stack");
+    check(stack && ranges.some(r => r.name === "bootstrap-tables"));
+    end = Math.max(end, stack.guest_end + 4096);
+    check(end <= ram);
+  }
+  return { ram, ranges, end, entry:data.entry };
+}
+
+// Only offer the two adjacent bytes when both belong to this load range.
+function boundary(range) {
+  if (range?.kind !== "load" || !range.zero_bytes || range.file_start === range.file_end)
+    return null;
+  return range.guest_end - range.zero_bytes;
+}
+
+function describe(map, address) {
+  if (!Number.isSafeInteger(address) || address < 0 || address >= map.ram)
+    return ["Outside guest RAM", "Choose an address from 0x0 through " + hex(map.ram - 1) + "."];
+  const r = map.ranges.find(r => r.guest_start <= address && address < r.guest_end);
+  if (!r) {
+    if (map.ranges.some(r => r.name === "bootstrap-stack" && address >= r.guest_end &&
+          address < r.guest_end + 4096))
+      return ["Stack boundary", "Long mode needs one mapped page above the initial stack pointer."];
+    const next = map.ranges.find(r => r.guest_start > address);
+    return ["Gap in the load map", size((next?.guest_start ?? map.ram) - address) +
+      (next ? " until " + next.label + "." : " to the end of guest RAM.")];
+  }
+  if (r.kind === "reserved")
+    return [r.label, "Reserved during long-mode setup. Offset " + hex(address - r.guest_start) + "."];
+  const offset = address - r.guest_start;
+  const fileBytes = r.file_end - r.file_start;
+  const source = offset < fileBytes ? "File offset " + hex(r.file_start + offset) : "Zero-filled byte";
+  const flags = r.elf_flags ? " · " + r.elf_flags : "";
+  return [r.label + flags, source + ". " + size(fileBytes) + " from the image, " +
+    size(r.zero_bytes) + " zero-filled."];
+}
+
+</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const samples = JSON.parse(el("samples").textContent);
+let map;
+let request = 0;
+let lastAddress;
+
+function draw(address) {
+  const selected = map.ranges.find(r => address >= r.guest_start && address < r.guest_end);
+  const split = boundary(selected);
+  el("boundary").hidden = split === null;
+  if (split !== null) {
+    for (const [button, target] of [[el("last"), split - 1], [el("first"), split]]) {
+      button.querySelector("code").textContent = hex(target);
+      button.setAttribute("aria-pressed", String(address === target));
+      button.onclick = () => jump(target);
+    }
+  }
+  const zoom = el("zoom");
+  zoom.disabled = !selected;
+  if (!selected) zoom.checked = false;
+  const focus = zoom.checked ? selected : null;
+  const start = focus ? focus.guest_start : 0;
+  const end = focus ? focus.guest_end : map.ram;
+  const span = end - start;
+  el("start").textContent = hex(start);
+  el("end").textContent = hex(end);
+  el("scale").textContent = focus ? focus.label + " · " + size(span) : "All guest RAM";
+  const track = el("track");
+  track.replaceChildren();
+  function band(kind, from, to) {
+    if (from >= to) return;
+    const mark = document.createElement("i");
+    mark.className = kind;
+    const min = kind === "probe" ? 2 : 7;
+    const left = (from - start) / span * 100;
+    mark.style.left = "min(calc(100% - " + min + "px), " + left + "%)";
+    if (kind !== "probe") mark.style.width = (to - from) / span * 100 + "%";
+    track.append(mark);
+  }
+  for (const r of focus ? [focus] : map.ranges) {
+    if (r.kind === "reserved") band("reserved", r.guest_start, r.guest_end);
+    else {
+      const split = r.guest_end - r.zero_bytes;
+      band("load", r.guest_start, split);
+      band("zero", split, r.guest_end);
+    }
+  }
+  if (address >= start && address < end) band("probe", address, address + 1);
+}
+
+function locate(text) {
+  const address = /^(0x[a-f\d]+|\d+)$/i.test(text.trim()) ? Number(text.trim()) : NaN;
+  const [label, description] = describe(map, address);
+  const title = document.createElement("b");
+  title.textContent = label;
+  el("result").replaceChildren(title, description);
+  lastAddress = address;
+  draw(address);
+  for (const [i,r] of map.ranges.entries()) {
+    const active = address >= r.guest_start && address < r.guest_end;
+    el("ranges").children[i].setAttribute("aria-pressed", String(active));
+  }
+}
+
+function jump(address) {
+  el("address").value = hex(address);
+  locate(el("address").value);
+}
+
+function show(data, name, zoom = false) {
+  map = readMap(data);
+  el("issue").textContent = "";
+  el("source").textContent = name + " · " + data.format.toUpperCase() + " · " +
+    (data.mode === "long64" ? "64-bit" : "16-bit");
+  el("ram").textContent = size(map.ram);
+  el("minimum").textContent = size(Math.ceil(map.end / MiB) * MiB);
+  el("trailing").textContent = size(map.ram - map.end);
+  el("zoom").checked = zoom;
+  el("entry").textContent = "Go to entry point " + hex(map.entry);
+  el("ranges").replaceChildren();
+  for (const r of map.ranges) {
+    const length = r.guest_end - r.guest_start;
+    const mark = document.createElement("i");
+    mark.className = r.kind;
+    const button = document.createElement("button");
+    const label = document.createElement("span");
+    const bounds = document.createElement("code");
+    bounds.textContent = hex(r.guest_start) + " – " + hex(r.guest_end);
+    label.append(r.label, bounds);
+    const bytes = document.createElement("b");
+    bytes.textContent = size(length);
+    button.append(mark, label, bytes);
+    button.onclick = () => {
+      jump(r.guest_start);
+      if (el("result").getBoundingClientRect().bottom > innerHeight)
+        el("lookup").scrollIntoView({ block:"nearest" });
+    };
+    el("ranges").append(button);
+  }
+  jump(map.entry);
+}
+
+el("zoom").onchange = () => draw(lastAddress);
+el("search").onsubmit = event => {
+  event.preventDefault();
+  locate(el("address").value);
+};
+el("entry").onclick = () => jump(map.entry);
+el("examples").onchange = () => {
+  request++;
+  showExample();
+};
+el("open").onclick = () => el("file").click();
+el("file").onchange = async () => {
+  const file = el("file").files[0];
+  if (!file) return;
+  el("file").value = "";
+  const ticket = ++request;
+  try {
+    if (file.size > MiB) throw new Error("File exceeds 1 MiB.");
+    const text = await file.text();
+    if (ticket !== request) return;
+    show(JSON.parse(text), file.name);
+    el("examples").value = "file";
+  } catch (error) {
+    if (ticket === request) {
+      const reason = file.size > MiB ? "File exceeds 1 MiB." : "Choose a valid nutvisor v1 JSON report.";
+      el("issue").textContent = reason + " The previous map is still displayed.";
+    }
+  }
+};
+function showExample(zoom = false) {
+  const id = el("examples").value;
+  show(samples[id], id === "3" ? "Nutshell 8b618b2" : "Example", zoom);
+}
+el("examples").value = "3";
+showExample(true);
+</script>
+</html>

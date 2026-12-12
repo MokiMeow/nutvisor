@@ -62,3 +62,63 @@ These reservations prevent setup from erasing loaded code/data and initial stack
 writes from corrupting an otherwise valid ELF. They do not apply to `--real`
 blobs, which do not use the long-mode bootstrap. The loader does not prevent a
 running guest from deliberately modifying its own page tables or stack.
+
+### Size a guest before boot
+
+Run `build/nutvisor --check-map guests/kernel/kernel.elf`. The
+`minimum_ram_mib` value is the smallest whole MiB setting that fits the
+image and bootstrap layout. It accounts for holes between segments, zero
+fill and the long-mode stack reservation. `trailing_bytes` counts bytes
+above the required range at the selected RAM size. Leave room for guest
+allocations. These values describe the load layout only.
+
+### Explore a load map offline
+
+Save [memory-map.html](assets/memory-map.html) as a file and open it in a
+modern browser with JavaScript enabled. Choose **Open JSON** and select a
+version 1 load report of up to 1 MiB. The viewer reads the report locally.
+It has no remote resources and does not open guest binaries.
+
+```sh
+make all
+build/nutvisor --check-json guests/kernel/kernel.elf > build/map.json
+build/nutvisor --check-map guests/kernel/kernel.elf
+```
+
+Select a range, then **Zoom to range** to separate its file bytes and
+zero fill. Enter a decimal or hexadecimal address and choose **Locate**.
+The first byte after a range belongs to the next range or a gap. The viewer
+widens small bands to keep them visible. Read the numeric bounds for exact
+addresses. A gap describes the initial load layout only.
+
+For a segment with both file data and zero fill, use **Last file byte**
+and **First zero byte** to inspect the transition. The buttons show guest
+addresses. Only the first has a corresponding offset in the image.
+The buttons disappear for gaps, reserved memory and segments containing
+only one kind of data.
+
+The four bundled reports were captured from the example kernel, the flat
+16-bit and 64-bit guests, and the sibling Nutshell test kernel. The last
+comes from [Nutshell 8b618b2](https://github.com/MokiMeow/nutshell/commit/8b618b2e2afc05fc369feedc8ea5a6c1261b7211)
+and uses `--elf ../nutshell/build/test/kernel.bin` since its extension is
+`.bin`. Local builds can differ. Try `0x800000` in a long-mode example.
+One mapped page above the stack pointer explains the 9 MiB minimum even
+when all segments fit below 8 MiB. The viewer checks basic consistency.
+The loader remains authoritative for image validation.
+
+After `make all`, optionally run `node --test tests/memory-map.test.mjs`
+with Node 20 or newer to compare viewer sizing against CLI output and
+check the sample boundaries. The VMM build and the viewer need no Node runtime.
+
+To check the bundled Nutshell example against a particular test kernel,
+supply the path explicitly. This compares the entire load report, including
+the size of the ELF, which can also change with the toolchain.
+
+```sh
+make -C ../nutshell build/test/kernel.bin
+NUTSHELL_KERNEL=../nutshell/build/test/kernel.bin node --test tests/memory-map.test.mjs
+```
+
+When updating the example, use the output of
+`build/nutvisor --check-json --elf ../nutshell/build/test/kernel.bin` for the
+last report in the viewer's `samples` block and update the source revision.

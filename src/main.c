@@ -247,6 +247,21 @@ static int print_inspection(enum inspection inspection, enum guest_mode mode,
                    info->load_segments, (unsigned long long)info->file_bytes,
                    (unsigned long long)info->zero_bytes);
         if (inspection == INSPECT_MAP) {
+            /* A sparse ELF can need much more RAM than the sum of its segments. */
+            uint64_t end = mode == GUEST_MODE_ELF ? 0 : entry + (uint64_t)len;
+            if (mode == GUEST_MODE_ELF) {
+                for (size_t i = 0; i < info->load_segments; i++) {
+                    uint64_t limit = segments[i].guest_start + segments[i].memory_size;
+                    if (limit > end)
+                        end = limit;
+                }
+            }
+            uint64_t required = end;
+            if (mode != GUEST_MODE_REAL && required < VM_LONG_MODE_MIN_RAM)
+                required = VM_LONG_MODE_MIN_RAM;
+            printf("nutvisor: minimum_ram_mib=%llu trailing_bytes=%llu\n",
+                   (unsigned long long)((required + MIB_BYTES - 1) / MIB_BYTES),
+                   (unsigned long long)(guest_ram - required));
             if (mode == GUEST_MODE_ELF) {
                 for (size_t i = 0; i < info->load_segments; i++)
                     print_segment(&segments[i]);
