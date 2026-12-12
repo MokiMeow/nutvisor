@@ -66,6 +66,10 @@ code,#address { font:13px/1.6 var(--mono) }
 #address { flex:1; min-width:0; font-size:16px; width:100% }
 #result { display:block; background:#edf4ff; color:#123e81; padding:14px; border-radius:8px; overflow-wrap:anywhere; min-height:84px }
 #result b { display:block; margin-bottom:5px }
+#boundary:not([hidden]) { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px }
+#boundary button { font-size:13px; padding:8px 4px; font-weight:600 }
+#boundary code { display:block; font-weight:400 }
+#boundary [aria-pressed=true] { background:#e1f6f1; border-color:#16776f; color:#105c55 }
 #entry { font-size:13px; border:none; background:transparent; color:var(--blue); padding:0 2px; text-decoration:underline; text-underline-offset:3px }
 footer { padding-bottom:18px }
 @media (max-width:810px) {
@@ -134,6 +138,10 @@ footer { padding-bottom:18px }
         <button>Locate</button>
       </form>
       <output id="result" for="address" aria-live="polite"></output>
+      <div id="boundary" role="group" aria-label="File and zero-fill boundary" hidden>
+        <button id="last">Last file byte<code></code></button>
+        <button id="first">First zero byte<code></code></button>
+      </div>
       <button id="entry"></button>
     </section>
   </div>
@@ -145,7 +153,7 @@ footer { padding-bottom:18px }
 {"schema_version":1,"format":"elf64","mode":"long64","entry":1048576,"image_bytes":5256,"guest_ram_bytes":67108864,"segments":[{"header_index":0,"guest_start":1048576,"guest_end":1048829,"file_start":4096,"file_end":4349,"zero_bytes":0,"elf_flags":"r-x"},{"header_index":1,"guest_start":1052672,"guest_end":1052680,"file_start":0,"file_end":0,"zero_bytes":8,"elf_flags":"rw-"}],"reserved":[{"name":"bootstrap-tables","guest_start":8192,"guest_end":24576},{"name":"bootstrap-stack","guest_start":8323072,"guest_end":8388608}]},
 {"schema_version":1,"format":"flat","mode":"real16","entry":4096,"image_bytes":68,"guest_ram_bytes":1048576,"segments":[{"header_index":0,"guest_start":4096,"guest_end":4164,"file_start":0,"file_end":68,"zero_bytes":0,"elf_flags":null}],"reserved":[]},
 {"schema_version":1,"format":"flat","mode":"long64","entry":1048576,"image_bytes":64,"guest_ram_bytes":16777216,"segments":[{"header_index":0,"guest_start":1048576,"guest_end":1048640,"file_start":0,"file_end":64,"zero_bytes":0,"elf_flags":null}],"reserved":[{"name":"bootstrap-tables","guest_start":8192,"guest_end":24576},{"name":"bootstrap-stack","guest_start":8323072,"guest_end":8388608}]},
-{"schema_version":1,"format":"elf64","mode":"long64","entry":1048608,"image_bytes":39656,"guest_ram_bytes":67108864,"segments":[{"header_index":0,"guest_start":1048576,"guest_end":1198472,"file_start":4096,"file_end":29129,"zero_bytes":124863,"elf_flags":"rwx"}],"reserved":[{"name":"bootstrap-tables","guest_start":8192,"guest_end":24576},{"name":"bootstrap-stack","guest_start":8323072,"guest_end":8388608}]}
+{"schema_version":1,"format":"elf64","mode":"long64","entry":1048608,"image_bytes":41488,"guest_ram_bytes":67108864,"segments":[{"header_index":0,"guest_start":1048576,"guest_end":1198472,"file_start":4096,"file_end":30761,"zero_bytes":123231,"elf_flags":"rwx"}],"reserved":[{"name":"bootstrap-tables","guest_start":8192,"guest_end":24576},{"name":"bootstrap-stack","guest_start":8323072,"guest_end":8388608}]}
 ]
 </script>
 <script id="layout">
@@ -207,6 +215,13 @@ function readMap(data) {
   return { ram, ranges, end, entry:data.entry };
 }
 
+// Only offer the two adjacent bytes when both belong to this load range.
+function boundary(range) {
+  if (range?.kind !== "load" || !range.zero_bytes || range.file_start === range.file_end)
+    return null;
+  return range.guest_end - range.zero_bytes;
+}
+
 function describe(map, address) {
   if (!Number.isSafeInteger(address) || address < 0 || address >= map.ram)
     return ["Outside guest RAM", "Choose an address from 0x0 through " + hex(map.ram - 1) + "."];
@@ -240,6 +255,15 @@ let lastAddress;
 
 function draw(address) {
   const selected = map.ranges.find(r => address >= r.guest_start && address < r.guest_end);
+  const split = boundary(selected);
+  el("boundary").hidden = split === null;
+  if (split !== null) {
+    for (const [button, target] of [[el("last"), split - 1], [el("first"), split]]) {
+      button.querySelector("code").textContent = hex(target);
+      button.setAttribute("aria-pressed", String(address === target));
+      button.onclick = () => jump(target);
+    }
+  }
   const zoom = el("zoom");
   zoom.disabled = !selected;
   if (!selected) zoom.checked = false;
@@ -333,7 +357,7 @@ el("search").onsubmit = event => {
 el("entry").onclick = () => jump(map.entry);
 el("examples").onchange = () => {
   request++;
-  show(samples[el("examples").value], "Example");
+  showExample();
 };
 el("open").onclick = () => el("file").click();
 el("file").onchange = async () => {
@@ -354,7 +378,11 @@ el("file").onchange = async () => {
     }
   }
 };
+function showExample(zoom = false) {
+  const id = el("examples").value;
+  show(samples[id], id === "3" ? "Nutshell 8b618b2" : "Example", zoom);
+}
 el("examples").value = "3";
-show(samples[3], "Example", true);
+showExample(true);
 </script>
 </html>

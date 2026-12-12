@@ -91,9 +91,16 @@ The first byte after a range belongs to the next range or a gap. The viewer
 widens small bands to keep them visible. Read the numeric bounds for exact
 addresses. A gap describes the initial load layout only.
 
+For a segment with both file data and zero fill, use **Last file byte**
+and **First zero byte** to inspect the transition. The buttons show guest
+addresses. Only the first has a corresponding offset in the image.
+The buttons disappear for gaps, reserved memory and segments containing
+only one kind of data.
+
 The four bundled reports were captured from the example kernel, the flat
 16-bit and 64-bit guests, and the sibling Nutshell test kernel. The last
-uses `--elf ../nutshell/build/test/kernel.bin` since its extension is
+comes from [Nutshell 8b618b2](https://github.com/MokiMeow/nutshell/commit/8b618b2e2afc05fc369feedc8ea5a6c1261b7211)
+and uses `--elf ../nutshell/build/test/kernel.bin` since its extension is
 `.bin`. Local builds can differ. Try `0x800000` in a long-mode example.
 One mapped page above the stack pointer explains the 9 MiB minimum even
 when all segments fit below 8 MiB. The viewer checks basic consistency.
@@ -102,3 +109,16 @@ The loader remains authoritative for image validation.
 After `make all`, optionally run `node --test tests/memory-map.test.mjs`
 with Node 20 or newer to compare viewer sizing against CLI output and
 check the sample boundaries. The VMM build and the viewer need no Node runtime.
+
+To check the bundled Nutshell example against a particular test kernel,
+supply the path explicitly. This compares the entire load report, including
+the size of the ELF, which can also change with the toolchain.
+
+```sh
+make -C ../nutshell build/test/kernel.bin
+NUTSHELL_KERNEL=../nutshell/build/test/kernel.bin node --test tests/memory-map.test.mjs
+```
+
+When updating the example, use the output of
+`build/nutvisor --check-json --elf ../nutshell/build/test/kernel.bin` for the
+last report in the viewer's `samples` block and update the source revision.

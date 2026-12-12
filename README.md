@@ -126,7 +126,8 @@ memory, alignment and entry-point restrictions. Preflight does not execute code.
 
 Download the [offline memory viewer](docs/assets/memory-map.html) and open
 it in a browser. Try the included Nutshell example, select **Zoom to range**
-and locate an address to see which bytes came from disk. You can also
+and switch between **Last file byte** and **First zero byte**. The two
+addresses sit one byte apart. You can also
 [load your own JSON report](docs/05-guest-memory.md#explore-a-load-map-offline).
 
 With a sibling Nutshell checkout, `make test-nutshell-handoff` exercises an

@@ -7,6 +7,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- Inspect adjacent file and zero-filled bytes in the viewer and verify the refreshed Nutshell example against a local build.
 - Explore load maps offline, zoom into one range and trace a guest address to its file offset.
 - Report minimum guest RAM and remaining space above the load layout in `--check-map`.
 - Emit a versioned load map for scripts with `--check-json`.

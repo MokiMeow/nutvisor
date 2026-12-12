@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 
 const html = readFileSync(new URL("../docs/assets/memory-map.html", import.meta.url), "utf8");
 const logic = html.match(/<script id="layout">([\s\S]+?)<\/script>/)[1];
-const { readMap, describe } = runInNewContext(logic + "\n({ readMap, describe })");
+const { readMap, describe, boundary } = runInNewContext(logic + "\n({ readMap, describe, boundary })");
 const samples = JSON.parse(html.match(/<script id="samples"[^>]*>([\s\S]+?)<\/script>/)[1]);
 
 for (const args of [
@@ -33,11 +33,26 @@ test("built-in examples, stack page, exclusive ends and byte sources", () => {
   assert.equal(describe(kernel, 0x801000)[0], "Gap in the load map");
   assert.equal(describe(real, real.ram)[0], "Outside guest RAM");
   const load = shell.ranges.find(r => r.kind === "load");
-  const split = load.guest_end - load.zero_bytes;
+  const split = boundary(load);
+  assert.equal(split, load.guest_start + load.file_end - load.file_start);
+  assert.equal(boundary(undefined), null);
+  assert.equal(boundary(shell.ranges.find(r => r.kind === "reserved")), null);
+  assert.equal(boundary(real.ranges[0]), null);
+  assert.equal(boundary({...load, file_end: load.file_start}), null);
   assert.ok(describe(shell, split - 1)[1].startsWith("File offset 0x" + (load.file_end - 1).toString(16)));
   assert.match(describe(shell, split)[1], /^Zero-filled/);
   assert.equal(describe(shell, load.guest_end)[0], "Gap in the load map");
 });
+
+// Opt in because the sibling checkout and the compiler both affect the ELF.
+if (process.env.NUTSHELL_KERNEL) {
+  test("Nutshell snapshot matches the supplied test kernel", () => {
+    const json = execFileSync("build/nutvisor", [
+      "--check-json", "--elf", process.env.NUTSHELL_KERNEL,
+    ], {encoding:"utf8"});
+    assert.deepEqual(samples[3], JSON.parse(json));
+  });
+}
 
 test("reject incomplete, overlapping or inconsistent layouts", () => {
   const sample = samples[0];
